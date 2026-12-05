@@ -32,6 +32,7 @@ fn main() {
     configure_nsec_backup();
     configure_federated_identity();
     configure_enterprise_auth();
+    configure_google_meet();
     // Release builds enable the updater only when both values are supplied; its
     // `plugins.updater` config comes from the same values via `tauri build --config`.
     println!("cargo:rerun-if-env-changed=BUZZ_UPDATER_PUBLIC_KEY");
@@ -269,6 +270,11 @@ fn main() {
             "claude_api_key_status",
             "claude_api_key_set",
             "claude_api_key_clear",
+            "google_meet_status",
+            "google_meet_connect",
+            "google_meet_connect_cancel",
+            "google_meet_disconnect",
+            "google_meet_create",
             "jev_classifier_status",
             "jev_classifier_set_key",
             "jev_classifier_clear_key",
@@ -338,6 +344,29 @@ fn configure_nsec_backup() {
     if let Some(config) = config {
         println!("cargo:rustc-env={SERVICE}={}", config.service_url);
         println!("cargo:rustc-env={NAMESPACE}={}", config.namespace);
+    }
+}
+
+/// Fork (k2alpha): the Google OAuth client `k2_google_meet` signs in with.
+/// Without it the build still compiles and the feature reports "not set up".
+fn configure_google_meet() {
+    for (input, output) in [
+        (
+            "BUZZ_BUILD_GOOGLE_MEET_CLIENT_ID",
+            "BUZZ_DESKTOP_BUILD_GOOGLE_MEET_CLIENT_ID",
+        ),
+        (
+            "BUZZ_BUILD_GOOGLE_MEET_CLIENT_SECRET",
+            "BUZZ_DESKTOP_BUILD_GOOGLE_MEET_CLIENT_SECRET",
+        ),
+    ] {
+        println!("cargo:rerun-if-env-changed={input}");
+        if let Ok(value) = std::env::var(input) {
+            let value = value.trim();
+            if !value.is_empty() {
+                println!("cargo:rustc-env={output}={value}");
+            }
+        }
     }
 }
 

@@ -61,6 +61,10 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
           BUZZ_UPDATER_PUBLIC_KEY: "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDFBNjZEMTFCNjJFNzk1NkMKUldSc2xlZGlHOUZtR3VUTXhMcXAxeHFRSCtYeklYQjlvaFJOeDhWbkFtYkF6MTVmbm5pOTVIdHMK"
           BUZZ_UPDATER_ENDPOINT: "https://github.com/ranjank2alpha/buzz-v1.0plus-app/releases/latest/download/latest.json"
+          # Fork (k2alpha): Google Meet sign-in (src-tauri/src/k2_google_meet.rs).
+          # Absent secrets still build; the feature then says it is not set up.
+          BUZZ_BUILD_GOOGLE_MEET_CLIENT_ID: ${{ secrets.BUZZ_BUILD_GOOGLE_MEET_CLIENT_ID }}
+          BUZZ_BUILD_GOOGLE_MEET_CLIENT_SECRET: ${{ secrets.BUZZ_BUILD_GOOGLE_MEET_CLIENT_SECRET }}
         with:
           tagName: ${{ github.ref_name }}
           releaseName: "Buzz Foundation ${{ github.ref_name }}"

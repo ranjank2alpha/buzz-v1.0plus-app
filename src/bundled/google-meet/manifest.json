@@ -1,0 +1,7 @@
+{
+  "id": "k2.google-meet",
+  "name": "Google Meet",
+  "apiVersion": 1,
+  "description": "Start a Google Meet from any channel or DM and post its join link there.",
+  "discovery": { "category": "productivity" }
+}

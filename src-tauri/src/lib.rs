@@ -68,6 +68,8 @@ mod claude_key;
 mod cli_link;
 mod clipboard;
 mod jev;
+// Fork (k2alpha): start a Google Meet from a conversation.
+mod k2_google_meet;
 mod keep_awake;
 #[cfg(target_os = "macos")]
 mod legacy_cli_shortcut;
@@ -949,6 +951,11 @@ fn commands<R: tauri::Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> bool + Sen
         claude_key::claude_api_key_status,
         claude_key::claude_api_key_set,
         claude_key::claude_api_key_clear,
+        k2_google_meet::google_meet_status,
+        k2_google_meet::google_meet_connect,
+        k2_google_meet::google_meet_connect_cancel,
+        k2_google_meet::google_meet_disconnect,
+        k2_google_meet::google_meet_create,
         jev::jev_classifier_status,
         jev::jev_classifier_set_key,
         jev::jev_classifier_clear_key,
@@ -1324,6 +1331,7 @@ pub fn run() {
         .manage(jev::JevHost::new())
         .manage(agent_env::AgentEnvs::new())
         .manage(claude_key::ClaudeKey::new())
+        .manage(k2_google_meet::GoogleMeetLogin::default())
         .manage(decisions::DecisionsHost::new())
         .manage(pairing::Pairing::default())
         .manage(Huddles::default())

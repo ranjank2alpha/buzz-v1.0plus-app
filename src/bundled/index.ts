@@ -59,6 +59,8 @@ import * as reminders from "./reminders";
 import reposManifest from "./repos/manifest.json";
 import * as repos from "./repos";
 import filesManifest from "./files/manifest.json";
+import googleMeetManifest from "./google-meet/manifest.json";
+import * as googleMeet from "./google-meet";
 import * as files from "./files";
 import changesetsManifest from "./changesets/manifest.json";
 import * as changesets from "./changesets";
@@ -250,6 +252,12 @@ export const bundledPlugins: readonly BundledPlugin[] = [
     // Fork (k2alpha): file versions and the channel Files panel.
     manifest: { ...filesManifest, apiVersion: 1 },
     module: files,
+    enabledByDefault: true,
+  },
+  {
+    // Fork (k2alpha): start a Google Meet from a conversation.
+    manifest: { ...googleMeetManifest, apiVersion: 1 },
+    module: googleMeet,
     enabledByDefault: true,
   },
   {
