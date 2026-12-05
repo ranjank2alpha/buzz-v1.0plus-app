@@ -264,8 +264,8 @@ pub(crate) fn google_meet_status() -> Result<bool, String> {
 
 /// Opens Google sign-in in the browser and saves the refresh token it yields.
 #[tauri::command]
-pub(crate) async fn google_meet_connect(
-    app: tauri::AppHandle,
+pub(crate) async fn google_meet_connect<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
     callback: tauri::State<'_, OAuthCallbackHost>,
     login: tauri::State<'_, GoogleMeetLogin>,
 ) -> Result<(), String> {
