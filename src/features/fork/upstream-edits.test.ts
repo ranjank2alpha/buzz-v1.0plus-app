@@ -106,7 +106,6 @@ describe("@here alerts", () => {
     status: "ineligible",
     here: true,
     unread: true,
-    forced: false,
     viewing: false,
     ...change,
   });
