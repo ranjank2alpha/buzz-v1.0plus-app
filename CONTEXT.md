@@ -37,6 +37,7 @@
 
 ## Fork features (see docs/designs/fork-ports-1.0.md)
 - File versions (`src/features/fork/file-versions`, `src/bundled/files`), `@channel`/`@here` (`src/features/fork/mention-scope.ts`, `here-alert.ts`).
+- Active threads (`src/features/fork/active-threads`, `src/bundled/active-threads`), since `1.0.11-2`: a channel's threads, latest reply first.
 - Google Meet (`src-tauri/src/k2_google_meet.rs`, `src/bundled/google-meet`), since `1.0.11-1`.
   - GitHub Actions secrets on this repo: `BUZZ_BUILD_GOOGLE_MEET_CLIENT_ID`, `BUZZ_BUILD_GOOGLE_MEET_CLIENT_SECRET` (the Desktop-app OAuth client in the k2alpha Google Cloud project, with the Google Meet API enabled).
   - Desktop catalog: every fork bundled plugin needs its manifest in `crates/plugin-manager/src/lib.rs` (`bundled_manifests_for`, `enabled_by_default`) as well as `src/bundled/index.ts`.

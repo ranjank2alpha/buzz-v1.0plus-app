@@ -13,7 +13,7 @@ export const VERSION_READ_KINDS = [9, 40002, 40003, 5, 9005, 40099];
 
 /** Message ids the relay has tombstoned (`{"type":"message_deleted"}`). The
  * relay soft-deletes, so older deletions are known only from these. */
-function tombstoned(events: readonly EventData[]) {
+export function tombstoned(events: readonly EventData[]) {
   const deleted = new Set<string>();
   for (const event of events) {
     if (event.kind !== 40099) continue;

@@ -62,6 +62,8 @@ import filesManifest from "./files/manifest.json";
 import googleMeetManifest from "./google-meet/manifest.json";
 import * as googleMeet from "./google-meet";
 import * as files from "./files";
+import activeThreadsManifest from "./active-threads/manifest.json";
+import * as activeThreads from "./active-threads";
 import changesetsManifest from "./changesets/manifest.json";
 import * as changesets from "./changesets";
 import workflowsManifest from "./workflows/manifest.json";
@@ -258,6 +260,12 @@ export const bundledPlugins: readonly BundledPlugin[] = [
     // Fork (k2alpha): start a Google Meet from a conversation.
     manifest: { ...googleMeetManifest, apiVersion: 1 },
     module: googleMeet,
+    enabledByDefault: true,
+  },
+  {
+    // Fork (k2alpha): a channel's threads, latest reply first.
+    manifest: { ...activeThreadsManifest, apiVersion: 1 },
+    module: activeThreads,
     enabledByDefault: true,
   },
   {
