@@ -10,4 +10,4 @@ Starts a Google Meet from any channel or DM and posts its join link there. The c
 
 ---
 
-Each person connects their own Google account. To change or remove it, open **Settings → Google Meet**. Meetings are instant (no calendar event); anyone in the conversation can join with the link. The account connection is kept in this computer's credential store and is used only to create meetings.
+Each person connects their own Google account. To change or remove it, open **Settings → Google account**. Meetings are instant (no calendar event); anyone in the conversation can join with the link. The account connection is kept in this computer's credential store; the same connection is used by the Gmail plugin.

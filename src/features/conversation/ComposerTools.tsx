@@ -80,6 +80,7 @@ const OwnedTool = memo(function OwnedTool({
         | "insertResource"
         | "focus"
         | "capture"
+        | "attachFiles"
       >
     >();
   useLayoutEffect(() => {
@@ -122,6 +123,9 @@ const OwnedTool = memo(function OwnedTool({
       focus: () => {
         if (active()) current.current.focus();
       },
+      // Fork (k2alpha): files a tool fetched (Gmail) join the draft as a drop does.
+      attachFiles: (files) =>
+        active() ? (current.current.attachFiles?.(files) ?? false) : false,
     });
     return () => {
       live = false;
@@ -132,12 +136,13 @@ const OwnedTool = memo(function OwnedTool({
   const Tool = tool.component;
   // A host that cannot attach withholds capture, so capture tools hide.
   if (!commands) return null;
-  const { capture, ...rest } = commands;
+  const { capture, attachFiles, ...rest } = commands;
   return (
     <Tool
       {...props}
       {...rest}
       {...(props.capture && capture ? { capture } : {})}
+      {...(props.attachFiles && attachFiles ? { attachFiles } : {})}
       {...opener}
     />
   );

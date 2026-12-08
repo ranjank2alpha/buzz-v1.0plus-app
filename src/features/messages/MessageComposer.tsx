@@ -4044,6 +4044,10 @@ function Composer({
     focus: () => input.current?.focus(),
   });
   const voiceCommands = useLatestCallbacks({ capture: voice.begin });
+  // Fork (k2alpha): composer tools (Gmail) add fetched files as a drop does.
+  const fileCommands = useLatestCallbacks({
+    attachFiles: (files: readonly File[]) => !!attachFiles(files)?.length,
+  });
   // Each keystroke projects new arrays; equal ones keep mention consumers still.
   const selectedRecipients = useEqualList(
     value.recipients,
@@ -4669,6 +4673,9 @@ function Composer({
                       registry={extensions.tools}
                       {...(canAttach && !editing.target
                         ? { capture: voiceCommands.capture }
+                        : {})}
+                      {...(canAttach && !editing.target
+                        ? { attachFiles: fileCommands.attachFiles }
                         : {})}
                       renderLeading={renderLeadingTools}
                       session={session}

@@ -68,7 +68,8 @@ mod claude_key;
 mod cli_link;
 mod clipboard;
 mod jev;
-// Fork (k2alpha): start a Google Meet from a conversation.
+// Fork (k2alpha): Gmail from Buzz, and a Google Meet from a conversation.
+mod k2_gmail;
 mod k2_google_meet;
 mod keep_awake;
 #[cfg(target_os = "macos")]
@@ -956,6 +957,11 @@ fn commands<R: tauri::Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> bool + Sen
         k2_google_meet::google_meet_connect_cancel,
         k2_google_meet::google_meet_disconnect,
         k2_google_meet::google_meet_create,
+        k2_gmail::gmail_status,
+        k2_gmail::gmail_search,
+        k2_gmail::gmail_message,
+        k2_gmail::gmail_attachment,
+        k2_gmail::gmail_send,
         jev::jev_classifier_status,
         jev::jev_classifier_set_key,
         jev::jev_classifier_clear_key,

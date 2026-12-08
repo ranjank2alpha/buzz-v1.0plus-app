@@ -1,0 +1,7 @@
+{
+  "id": "k2.gmail",
+  "name": "Gmail",
+  "apiVersion": 1,
+  "description": "Attach files from your Gmail, post an email into a channel, and send a message by email.",
+  "discovery": { "category": "productivity" }
+}

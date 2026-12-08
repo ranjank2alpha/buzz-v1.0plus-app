@@ -59,6 +59,8 @@ http-body-util = "0.1"
 bytes = "1"
 url = "2"
 percent-encoding = "2"
+# Fork (k2alpha): Gmail text in its declared charset (already in the lockfile through reqwest).
+encoding_rs = "0.8"
 tauri-plugin-dialog = "2.8.3"
 tauri-plugin-opener = "2.7.2"
 tauri-plugin-updater = "~2.14.1"

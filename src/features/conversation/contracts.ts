@@ -78,6 +78,10 @@ export type ComposerToolProps = Readonly<{
   capture?(
     component: ComponentType<ComposerCaptureProps>,
   ): (() => void) | false;
+  /** Fork (k2alpha): add files to the draft as a drop does. False when the
+   * draft cannot take them (editing, disabled, no uploads, tool removed).
+   * Absent on hosts that cannot attach. */
+  attachFiles?(files: readonly File[]): boolean;
   focus(): void;
 }> &
   TargetOpener;

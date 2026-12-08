@@ -559,6 +559,8 @@ fn bundled_manifests_for(gateway: Option<&gateway::Native>) -> Vec<Manifest> {
             "../../../src/bundled/active-threads/manifest.json"
         ))
         .expect("active threads manifest"),
+        serde_json::from_str(include_str!("../../../src/bundled/gmail/manifest.json"))
+            .expect("gmail manifest"),
         serde_json::from_str(include_str!(
             "../../../src/bundled/identity-naming/manifest.json"
         ))
@@ -681,6 +683,7 @@ fn enabled_by_default(id: &str) -> bool {
             | "k2.files"
             | "k2.google-meet"
             | "k2.active-threads"
+            | "k2.gmail"
     ) || org_plugins()
         .iter()
         .any(|plugin| plugin.manifest.id == id && plugin.enabled_by_default)

@@ -2491,6 +2491,30 @@ pub(crate) async fn save_media(
         .map_err(|_| "Media download interrupted".to_owned())?
 }
 
+/// Fork (k2alpha): the bytes of one attachment this window shows, as
+/// `buzz-media` serves it, for attaching to an email (`k2_gmail`). `source`
+/// is validated like a download's; at most `max_bytes` are read.
+pub(crate) async fn attachment_bytes<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    webview: &tauri::Webview<R>,
+    host: &IdentityHost,
+    fi: Option<&FederatedIdentity>,
+    source: &str,
+    max_bytes: usize,
+) -> Result<Vec<u8>> {
+    let (url, _) = download_request(app, webview, source, "")?;
+    let response = fetch_media_bounded(host, fi, url, None, max_bytes)
+        .await
+        .map_err(|status| {
+            if status == 413 {
+                "too large".to_owned()
+            } else {
+                "unavailable".to_owned()
+            }
+        })?;
+    Ok(response.into_body())
+}
+
 /// Saves an agent snapshot the app built to Downloads as media is saved, and
 /// returns where. WKWebView cannot save a `blob:` link without a sandbox failure.
 #[tauri::command]
