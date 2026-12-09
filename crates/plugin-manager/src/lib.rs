@@ -555,10 +555,6 @@ fn bundled_manifests_for(gateway: Option<&gateway::Native>) -> Vec<Manifest> {
             "../../../src/bundled/google-meet/manifest.json"
         ))
         .expect("google meet manifest"),
-        serde_json::from_str(include_str!(
-            "../../../src/bundled/active-threads/manifest.json"
-        ))
-        .expect("active threads manifest"),
         serde_json::from_str(include_str!("../../../src/bundled/gmail/manifest.json"))
             .expect("gmail manifest"),
         serde_json::from_str(include_str!(
@@ -682,7 +678,6 @@ fn enabled_by_default(id: &str) -> bool {
             | "buzz.plugin-development"
             | "k2.files"
             | "k2.google-meet"
-            | "k2.active-threads"
             | "k2.gmail"
     ) || org_plugins()
         .iter()

@@ -55,6 +55,7 @@ import type {
   ChannelWindow,
 } from "../relay/contracts";
 import { useRowProfiles } from "../relay/react";
+import { compareByActivity } from "../relay/message-order";
 import { useHeaderChannel } from "../relay/listed-channel";
 import { useHeadReadPending, useRecovery } from "../relay/RecoveryNotice";
 import { geometryFor, geometrySignature } from "./geometry";
@@ -414,6 +415,15 @@ function Timeline({
     (channel) => !!channel?.readOnly || !!channel?.archived,
   );
   const agentPubkeys = useKnownAgentPubkeys(queries, profiles);
+  // Fork (k2alpha): the loaded threads, latest activity last. The store's own
+  // array is kept while nothing moved, so its identity still marks a change.
+  const activityRows = useMemo(() => {
+    if (chatPresentation) return window.rows;
+    const sorted = [...window.rows].sort(compareByActivity);
+    return sorted.every((row, index) => row === window.rows[index])
+      ? window.rows
+      : sorted;
+  }, [window.rows, chatPresentation]);
   const visibleRows = useMemo(
     () =>
       chatPresentation
@@ -424,9 +434,10 @@ function Timeline({
             // Live trimming can drop the chat's start without restoring hasMore.
             !window.hasMore && !window.historyLimited,
           )
-        : window.rows,
+        : activityRows,
     [
       window.rows,
+      activityRows,
       window.hasMore,
       window.historyLimited,
       chatPresentation,
@@ -2670,13 +2681,13 @@ function Timeline({
             }}
           >
             {window.loadingOlder
-              ? "Loading older…"
+              ? "Loading olderâ€¦"
               : window.error
                 ? "Retry older messages"
                 : "Load older messages"}
           </Button>
         ) : window.loadingOlder ? (
-          <span role="status">Loading older…</span>
+          <span role="status">Loading olderâ€¦</span>
         ) : null}
       </div>
       <JumpToLatestButton

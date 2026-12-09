@@ -34,13 +34,11 @@ type Entry = {
 
 const IDLE: ChannelVersionState = Object.freeze({ status: "idle" });
 
-/** Pages a channel's whole history, newest first. `kinds` defaults to what the
- * file list reads; Active threads reads its own set. */
+/** Pages a channel's whole history, newest first. */
 export async function readChannelHistory(
   session: Reader,
   channelId: string,
   signal: AbortSignal,
-  kinds: readonly number[] = VERSION_READ_KINDS,
 ) {
   const events = new Map<string, EventData>();
   let until: number | undefined;
@@ -48,7 +46,7 @@ export async function readChannelHistory(
     const { events: batch, relayCount } = await session.readPage(
       [
         {
-          kinds: [...kinds],
+          kinds: VERSION_READ_KINDS,
           "#h": [channelId],
           limit: PAGE_SIZE,
           ...(until === undefined ? {} : { until }),

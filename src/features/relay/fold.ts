@@ -181,7 +181,7 @@ export function parseAttachments(
 
 function parseSummary(
   event: EventData | undefined,
-): Pick<ChannelMessage, "replyCount" | "participants"> {
+): Pick<ChannelMessage, "replyCount" | "participants" | "lastReplyMs"> {
   if (!event) return { replyCount: 0, participants: Object.freeze([]) };
   try {
     const body = objectBody(event.content);
@@ -202,13 +202,29 @@ function parseSummary(
             typeof value === "string" && HEX64.test(value),
         )
       : [];
+    const lastReplyAt = body.last_reply_at;
     return {
       replyCount,
       participants: Object.freeze([...new Set(participants)]),
+      ...(typeof lastReplyAt === "number" &&
+      Number.isFinite(lastReplyAt) &&
+      lastReplyAt > 0
+        ? { lastReplyMs: lastReplyAt * 1000 }
+        : {}),
     };
   } catch {
     return { replyCount: 0, participants: Object.freeze([]) };
   }
+}
+
+/** Fork (k2alpha): the newer of the summary's last reply and this client's
+ * uncounted own replies, so an own reply moves its thread at once. */
+function lastReply(
+  summarized: number | undefined,
+  pending: readonly EventData[],
+): Pick<ChannelMessage, "lastReplyMs"> {
+  const newest = Math.max(summarized ?? 0, ...pending.map(eventMs));
+  return newest > 0 ? { lastReplyMs: newest } : {};
 }
 
 /** Base Buzz's displayed author: output signed by the relay's explicit NIP-11
@@ -564,6 +580,7 @@ export function foldMessages(
         participants: Object.freeze([
           ...new Set([...repliers, ...summary.participants]),
         ]),
+        ...lastReply(summary.lastReplyMs, pending),
       }),
     );
   }

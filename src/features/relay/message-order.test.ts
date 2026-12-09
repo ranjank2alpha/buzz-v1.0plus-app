@@ -1,7 +1,12 @@
 import { afterEach, assert, expect, it, vi } from "vitest";
 import { foldMessages } from "./fold";
 import { MessageProjection } from "./message-projection";
-import { compareMessages, eventMs, MessageClock } from "./message-order";
+import {
+  compareByActivity,
+  compareMessages,
+  eventMs,
+  MessageClock,
+} from "./message-order";
 import { createOutbox } from "./outbox";
 import { createRelayProfiler } from "./profiling";
 import { createRelaySession } from "./session";
@@ -56,6 +61,47 @@ it("orders by a valid ms tag, falls back to seconds, and breaks equal ms by asce
   expect(ids(foldMessages("c", relay.pubkey, [second, first]))).toEqual([
     first.id,
     second.id,
+  ]);
+});
+
+it("orders the channel view by each thread's latest reply, else its own time", () => {
+  const old = message(alice, "c", "old thread", 100);
+  const quiet = message(alice, "c", "no replies", 200);
+  const mine = message(alice, "c", "own reply pending", 150);
+  const recent = message(alice, "c", "recent", 300);
+  const lastReply = (root: typeof old, at: unknown) =>
+    signed(relay, {
+      kind: 39005,
+      content: JSON.stringify({ reply_count: 1, last_reply_at: at }),
+      tags: [
+        ["e", root.id],
+        ["d", root.id],
+        ["h", "c"],
+      ],
+    });
+  const ownReply = message(viewer, "c", "re", 400, [
+    ["e", mine.id, "", "reply"],
+  ]);
+  const rows = foldMessages(
+    "c",
+    relay.pubkey,
+    [
+      old,
+      quiet,
+      mine,
+      recent,
+      ownReply,
+      lastReply(old, 350),
+      lastReply(recent, "junk"),
+    ],
+    { pendingReplies: new Set([ownReply.id]) },
+  );
+  expect(ids(rows)).toEqual([old.id, mine.id, quiet.id, recent.id]);
+  expect(ids([...rows].sort(compareByActivity))).toEqual([
+    quiet.id,
+    recent.id,
+    old.id,
+    mine.id,
   ]);
 });
 

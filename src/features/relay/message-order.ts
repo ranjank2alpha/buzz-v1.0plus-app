@@ -24,6 +24,24 @@ export function compareMessages(
   );
 }
 
+/** Fork (k2alpha): the channel view's order: latest activity ascending (a
+ * thread's newest reply, else its own time). Equal activity keeps the given
+ * order, as sorting is stable, so rows the store ordered stay in its order.
+ * Only the channel timeline uses it; loading, read marks and threads keep
+ * `compareMessages`. */
+export function compareByActivity(
+  a: Parameters<typeof compareMessages>[0] & {
+    lastReplyMs?: number | undefined;
+  },
+  b: Parameters<typeof compareMessages>[0] & {
+    lastReplyMs?: number | undefined;
+  },
+) {
+  const activity = (row: typeof a) =>
+    Math.max(row.createdAtMs ?? row.createdAt * 1000, row.lastReplyMs ?? 0);
+  return activity(a) - activity(b);
+}
+
 /**
  * Per-session send clock: per-channel high-water marks from rendered evidence
  * (anyone) and from this device's own sends. One relay session owns one clock,

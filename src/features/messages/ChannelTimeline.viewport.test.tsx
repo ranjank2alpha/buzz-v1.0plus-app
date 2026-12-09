@@ -1082,6 +1082,11 @@ it.each([
   const rows = updates(5);
   const loaded = rows.slice(0, 4);
   const at = start === 1 ? 1 : 3;
+  // The page's row shares the second of the row it sorts before.
+  const page = rows.slice(4).map((row) => ({
+    ...row,
+    createdAt: loaded[at]?.createdAt ?? row.createdAt,
+  }));
   try {
     const view = render(content(loaded, undefined, false));
     const boundary = screen.getByRole("list", {
@@ -1090,7 +1095,7 @@ it.each([
     expect(boundary).toHaveAttribute("data-shift", "false");
     view.rerender(
       content(
-        [...loaded.slice(0, at), ...rows.slice(4), ...loaded.slice(at)],
+        [...loaded.slice(0, at), ...page, ...loaded.slice(at)],
         undefined,
         false,
       ),

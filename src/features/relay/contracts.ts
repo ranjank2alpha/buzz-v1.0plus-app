@@ -225,6 +225,10 @@ export type ChannelMessage = Readonly<{
    * before the relay's summary arrives), followed by the other pubkeys the relay
    * reports as thread participants (may be empty even with replies). */
   participants: readonly string[];
+  /** Fork (k2alpha): when the thread last had a reply, in ms: the relay
+   * summary's `last_reply_at`, or a newer own reply it has not counted yet.
+   * Absent without replies. Orders the channel by latest activity. */
+  lastReplyMs?: number | undefined;
 }>;
 export type ListStatus = "unavailable" | "idle" | "loading" | "ready" | "error";
 export type ChannelList = Readonly<{

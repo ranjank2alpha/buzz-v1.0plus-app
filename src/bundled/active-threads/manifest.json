@@ -1,7 +1,0 @@
-{
-  "id": "k2.active-threads",
-  "name": "Active threads",
-  "apiVersion": 1,
-  "description": "List a channel's threads with the most recent reply first, and open any of them.",
-  "discovery": { "category": "productivity" }
-}

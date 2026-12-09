@@ -1,10 +1,10 @@
 # Design: fork ports to Buzz 1.0
 
-Approved 20 Nov 2026 (Ranjan Kant). Fork: `ranjank2alpha/buzz-v1.0plus-app`, first build `1.0.5-1` on upstream `v1.0.5` (`f315ef5`). Moved to upstream `v1.0.6` (`be9373d`) as `1.0.6-1` on 21 Nov 2026 with no change to the ports. Moved to upstream `v1.0.11` as `1.0.11-1` on 6 Dec 2026, adding Google Meet (section 3). `1.0.11-2` adds Active threads (section 4) and Gmail (section 5).
+Approved 20 Nov 2026 (Ranjan Kant). Fork: `ranjank2alpha/buzz-v1.0plus-app`, first build `1.0.5-1` on upstream `v1.0.5` (`f315ef5`). Moved to upstream `v1.0.6` (`be9373d`) as `1.0.6-1` on 21 Nov 2026 with no change to the ports. Moved to upstream `v1.0.11` as `1.0.11-1` on 6 Dec 2026, adding Google Meet (section 3). `1.0.11-2` adds channel order by latest activity (section 4) and Gmail (section 5).
 
 ## Summary
 
-The 1.0 fork carries three 0.X features: file versioning, `@channel`/`@here`, and Google Meet (restored 6 Dec 2026), plus two of its own: Active threads (6 Dec 2026) and Gmail (8 Dec 2026). Everything else follows upstream. Dropped: Google Drive routing (19 Nov 2026); pinned messages and Word, Excel and PowerPoint preview (20 Nov 2026), left to upstream. Upstream added pins in 1.0.7 (NIP-PM, kinds 40010/40011 and a relay-signed 30623 list); 0.X pins (kind 40004) are not migrated.
+The 1.0 fork carries three 0.X features: file versioning, `@channel`/`@here`, and Google Meet (restored 6 Dec 2026), plus two of its own: channel order by latest activity (8 Dec 2026) and Gmail (8 Dec 2026). Everything else follows upstream. Dropped: Google Drive routing (19 Nov 2026); pinned messages and Word, Excel and PowerPoint preview (20 Nov 2026), left to upstream. Upstream added pins in 1.0.7 (NIP-PM, kinds 40010/40011 and a relay-signed 30623 list); 0.X pins (kind 40004) are not migrated.
 
 Compatibility rule: each port writes the tags 0.X writes and reads everything 0.X wrote, so version chains and `@channel` messages already on the relay keep working after the move.
 
@@ -42,14 +42,14 @@ Huddle audio travels over the relay's TCP connection and stutters on a lossy lin
 - **Build:** the OAuth client (`BUZZ_BUILD_GOOGLE_MEET_CLIENT_ID`, `_SECRET`) is passed from GitHub Actions secrets of the same names. Without them the build compiles and the feature says it is not set up.
 - Connections made in 0.X are not carried over: each person connects once in 1.0.
 
-## 4. Active threads
+## 4. Channel order by latest activity
 
-A channel lists messages in the order they were posted; a reply stays inside its thread, so an old thread that gets a new reply does not move. Upstream keeps that order (the unread marker, links and scrollback rely on it), so the channel view is unchanged.
+Replaces the Active threads tab (built 6 Dec 2026, dropped 8 Dec 2026 before release): the ask was the channel itself, ordered so the message just above the composer is the thread with the latest activity.
 
-- **Where:** the channel menu's **Active threads** opens a tab beside the channel: one row per thread, the latest reply first. A row shows the start of the first message, its author, the number of replies, and who replied last and when. Choosing a row opens the thread.
-- **Which threads:** a first message with at least one reply. Replies are read as the relay does (`threadReference`: a `reply` marker); edits and deletions follow 1.0's fold, plus the relay's 40099 tombstones; a deleted first message drops its thread.
-- **Data:** the channel's history is read once when the tab opens (the Files panel's pager, `readChannelHistory`, now taking the kinds to read), then kept current from the session's live events while the tab is open. No new event kind; nothing is written.
-- **Code:** `src/features/fork/active-threads` (the thread list, pure, and its hook), `src/bundled/active-threads` (panel, `k2.active-threads`, on by default).
+- **What:** the channel view sorts its loaded top-level messages by latest activity, oldest first: a thread's newest reply, else the message's own time. Only loaded messages move; an older thread outside the loaded pages shows when scrolled to. Nothing else changes: loading and paging, date dividers, grouping, the unread line, read marks, jump-to-message and threads keep the posted order, so a bumped thread can sit among newer days.
+- **Data:** the relay's thread summary (`kind:39005`, NIP-CW) already carries `last_reply_at`; the fold keeps it as `lastReplyMs`, raised by this client's own replies the summary has not counted yet, so an own reply moves its thread at once. Live summaries move a thread when someone else replies.
+- **Code:** `compareByActivity` (`src/features/relay/message-order.ts`), applied to `window.rows` in `ChannelTimeline.tsx` outside chat presentation; `parseSummary` and `lastReply` in `src/features/relay/fold.ts`.
+- **Later (not built):** ordering across all history needs the relay's channel window to page by `last_reply_at`.
 
 ## 5. Gmail
 
@@ -111,7 +111,7 @@ The five Meet commands keep their names and behaviour (`google_meet_status` stay
 
 ### Decided (8 Dec 2026)
 
-A. Ships in 1.0.11-2 together with Active threads.
+A. Ships in 1.0.11-2 together with channel order by latest activity (Active threads was dropped).
 B. Reading mail has no native gate. The Google account card says plainly that installed plugins can read mail while connected.
 C. Reply by email: Reply-To or From in To, everyone else on the original pre-filled in Cc (editable), never the person replying.
 
@@ -128,14 +128,15 @@ C. Reply by email: Reply-To or From in To, everyone else on the original pre-fil
 | --- | --- |
 | `src/features/relay/attachments.ts` | `supersedes` tag from the attachment |
 | `src/features/messages/attachment-draft.ts`, `ComposerAttachments.tsx`, `MessageComposer.tsx` | Version choice and picker, saved with a draft's files so a reload keeps it (since `1.0.6-1`); `MessageComposer` only passes props |
-| `src/bundled/index.ts` | Files, Google Meet, Active threads and Gmail entries |
+| `src/bundled/index.ts` | Files, Google Meet and Gmail entries |
 | `src/features/conversation/contracts.ts`, `ComposerTools.tsx`, `src/features/messages/MessageComposer.tsx` | `attachFiles` for composer tools (Gmail) |
 | `src/features/relay/messages.ts` | Scope tag in `send` and `reply`; forwards drop `supersedes` |
+| `src/features/relay/contracts.ts`, `fold.ts`, `message-order.ts`, `src/features/messages/ChannelTimeline.tsx` | `lastReplyMs` from the thread summary; the channel view sorted by latest activity |
 | `src/features/relay/unread.ts` | `@channel` in `mentionsViewer`; `here` flag on attention |
 | `src/features/notifications/messages.ts` | `@here` rule |
 | `src/features/relay/unread.test.ts` | Appended scope tests |
 | `scripts/candidate-version.mjs`, `src-tauri/tauri.conf.json` | `-N` version suffix; the fork version |
-| `crates/plugin-manager/src/lib.rs` | Files, Google Meet, Active threads and Gmail manifests in the desktop catalog, on by default |
+| `crates/plugin-manager/src/lib.rs` | Files, Google Meet and Gmail manifests in the desktop catalog, on by default |
 | `src-tauri/src/lib.rs`, `build.rs`, `capabilities/default.json`, `src/browser_permissions_tests.rs` | Google Meet and Gmail: modules, commands, their permissions, build-time OAuth client |
 | `.github/workflows/release.yml` | Google Meet secrets passed to the build |
 
