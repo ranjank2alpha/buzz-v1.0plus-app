@@ -42,8 +42,8 @@ if that desktop app is up and running.
 - **Messages** has three kinds of conversation, which can be filed into
   **Workspaces**:
   - **Channels**: community channels where you exchange messages, with threads via
-    **Reply**. Channels have permissions. A thread with a new reply moves down
-    to just above the message box, so the latest activity is always last.
+    **Reply**. Channels have permissions. Among the loaded messages, a thread
+    with a new reply moves down to just above the message box.
   - **Chats**: discussions with agents. Continuous at the top level, with no
     threads needed. Chats are channels under the hood and can be shared or later
     converted to a regular channel.

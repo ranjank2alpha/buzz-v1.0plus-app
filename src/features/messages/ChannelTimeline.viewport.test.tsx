@@ -1108,6 +1108,42 @@ it.each([
   }
 });
 
+it("shows a thread with a newer reply last and keeps an older page above", () => {
+  viewport.size = 600;
+  const { owner, content } = activityFixture();
+  const post = (id: string, createdAt: number, lastReplyMs?: number) => ({
+    id,
+    channelId: "alpha",
+    authorId: "human",
+    createdAt,
+    content: `Post ${id}`,
+    mentions: [],
+    attachments: [],
+    reactions: [],
+    participants: [],
+    replyCount: lastReplyMs ? 1 : 0,
+    ...(lastReplyMs ? { lastReplyMs } : {}),
+  });
+  const order = () =>
+    screen
+      .getAllByText(/^Post /)
+      .map((node) => node.textContent?.match(/^Post (old|[abc])/)?.[0]);
+  const loaded = [post("a", 100, 300_000), post("b", 101), post("c", 102)];
+  try {
+    const view = render(content(loaded, undefined, false));
+    expect(order()).toEqual(["Post b", "Post c", "Post a"]);
+    const boundary = screen.getByRole("list", {
+      name: "Virtualized messages",
+    });
+    view.rerender(content([post("old", 90), ...loaded], undefined, false));
+    expect(order()).toEqual(["Post old", "Post b", "Post c", "Post a"]);
+    expect(boundary).toHaveAttribute("data-shift", "true");
+    view.unmount();
+  } finally {
+    owner.dispose();
+  }
+});
+
 it("keeps historical steps expandable after a public reply without live completion state", () => {
   const { owner, updates, content } = activityFixture();
   try {
