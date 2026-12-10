@@ -29,6 +29,83 @@
   transform: rotate(22.5deg);
 }
 
+/* One stoppable agent: Stop overlays the bubble's end, as on message activity.
+   The dots alone are narrower than Stop, so the bubble keeps room for the
+   start inset, the dots and the Stop slot; revealing Stop never resizes it. */
+/* :has() outranks .activityBubbleControls' flex, whatever the CSS order. */
+.inlineControls:has(> .inlineStop) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: calc(
+    var(--space-4) +
+    var(--space-5) +
+    var(--space-2) +
+    var(--space-16) +
+    var(--space-8)
+  );
+}
+.inlineControls > * {
+  grid-area: 1 / 1;
+}
+.inlineContent {
+  display: flex;
+  min-width: 0;
+  width: 100%;
+  mask-image: linear-gradient(
+    to right,
+    currentColor calc(100% - var(--space-16) - var(--space-4)),
+    transparent calc(100% - var(--space-16))
+  );
+}
+.inlineStop {
+  z-index: 1;
+  pointer-events: none;
+  justify-self: end;
+  display: flex;
+  justify-content: end;
+  align-items: center;
+  width: calc(var(--space-16) + var(--space-8));
+  padding-inline-end: var(--space-1);
+}
+.inlineStop > button {
+  pointer-events: auto;
+}
+/* While stopping, the status sits beside Stop instead of under it. */
+.inlineControls[data-stopping]:has(> .inlineStop) {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.inlineControls[data-stopping] > .inlineStop {
+  grid-area: 1 / 2;
+  width: auto;
+}
+.inlineControls[data-stopping] .inlineContent {
+  mask-image: none;
+}
+@media (hover: hover) and (pointer: fine) {
+  .inlineStop {
+    opacity: 0;
+  }
+  .inlineStop > button {
+    pointer-events: none;
+  }
+  /* Not :focus-within: inside :is() or :not() before a descendant, WebKit
+     restyles the whole document on every focus change. */
+  .inlineControls:not(:hover, :focus, :has(:focus)):not([data-stopping])
+  .inlineContent {
+    mask-image: none;
+  }
+  .inlineControls:hover > .inlineStop,
+  .inlineControls:focus-within > .inlineStop,
+  .inlineControls[data-stopping] > .inlineStop {
+    opacity: 1;
+  }
+  .inlineControls:hover > .inlineStop > button,
+  .inlineControls:focus-within > .inlineStop > button,
+  .inlineControls[data-stopping] > .inlineStop > button {
+    pointer-events: auto;
+  }
+}
+
 .typing > [data-agent-response-preview] {
   width: min(100%, var(--timeline-measure, var(--buzz-message-width, 52rem)));
 }

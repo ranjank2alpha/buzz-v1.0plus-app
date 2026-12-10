@@ -580,6 +580,7 @@ async fn recover_returning(host: &NsecBackupHost, query: &str) -> Result<Restore
         candidates: Vec::new(),
         current: None,
         credential: None,
+        authorization: None,
         subject: None,
         installing: false,
     });
@@ -593,6 +594,7 @@ async fn recover_returning(host: &NsecBackupHost, query: &str) -> Result<Restore
                 oauth.id,
                 callback_url,
                 Zeroizing::new("synthetic-verifier".into()),
+                None,
             )
             .await
     });
@@ -2309,4 +2311,25 @@ async fn management_read_preserves_first_run_backup_availability_before_a_key_ex
         .unwrap();
     assert!(host.status().builderlab);
     assert!(host.status().management.is_none());
+}
+
+#[test]
+fn a_401_ends_the_session_only_for_a_session_code_in_either_error_form() {
+    for ended in [
+        r#"{"error":"session_expired"}"#,
+        r#"{"error":"session_required"}"#,
+        r#"{"error":{"code":"session_expired"}}"#,
+        r#"{"error":{"code":"session_required","message":"sign in"}}"#,
+    ] {
+        assert!(session_ended(ended.as_bytes()), "{ended}");
+    }
+    for refused in [
+        r#"{"error":"invalid_dpop_proof"}"#,
+        r#"{"error":{"code":"invalid_dpop_proof"}}"#,
+        r#"{"error":{"message":"session_expired"}}"#,
+        r#"{}"#,
+        "not json",
+    ] {
+        assert!(!session_ended(refused.as_bytes()), "{refused}");
+    }
 }

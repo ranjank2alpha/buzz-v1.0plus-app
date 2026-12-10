@@ -1600,6 +1600,34 @@ async fn terminal_refusals_survive_a_reload_of_the_same_persisted_session() {
 }
 
 #[tokio::test]
+async fn an_issuer_refusal_of_enrollment_keeps_the_reservation_and_is_not_repeated() {
+    for (status, error, code) in [
+        (400, "invalid_grant", "sign-in-again"),
+        (401, "invalid_dpop_proof", "invalid-dpop-proof"),
+        (
+            401,
+            "fresh_authentication_required",
+            "fresh-authentication-required",
+        ),
+    ] {
+        let (base, served) = issuer(vec![(status, serde_json::json!({ "error": error }))]).await;
+        let f = fixture(base);
+        let first = f.tokens.evidence(&f.agent, &f.key, 0).await.unwrap_err();
+        assert!(first.contains(code), "{first}");
+        assert_eq!(
+            f.tokens
+                .evidence(&f.agent, &f.key, 0)
+                .await
+                .err()
+                .as_deref(),
+            Some(STOPPED),
+            "{code} must not enroll again"
+        );
+        assert_eq!(settled(served).await.len(), 1, "{code}");
+    }
+}
+
+#[tokio::test]
 async fn an_agent_request_is_not_sent_without_a_durable_reservation() {
     let (base, served) = issuer(vec![]).await;
     let f = fixture(base);

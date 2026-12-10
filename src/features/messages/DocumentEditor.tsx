@@ -29,7 +29,10 @@ import {
   documentEditorDraft,
   documentEditorMarkdown,
 } from "./document-editor-markdown";
-import { MAX_MARKDOWN_LENGTH } from "../relay/message-content";
+import {
+  DOCUMENT_DRAFT_LENGTH,
+  DOCUMENT_MARKDOWN_LENGTH,
+} from "../markdown/document-profile";
 import type { MarkdownImageOptions } from "../markdown/image-options";
 import markdownStyles from "../markdown/Markdown.module.css";
 import styles from "./DocumentEditor.module.css";
@@ -140,6 +143,7 @@ export type DocumentEditorProps = {
   label?: string;
   placeholder?: string;
   maxLength: number;
+  allowOversizedDraft?: boolean;
   linkOpen?: boolean;
   onLinkOpenChange?(open: boolean): void;
   onSave?(): void;
@@ -189,6 +193,12 @@ function documentContent(value: string, field: boolean, renderImages: boolean) {
   };
 }
 
+/** Host navigation visits stay outside the plugin contract. */
+export type HostDocumentEditorProps = DocumentEditorProps & {
+  /** The link dialog is its own navigation visit, so Back closes it. */
+  linkVisit?: boolean;
+};
+
 /** A document body using the composer's editing engine, without chat behavior. */
 export function DocumentEditor({
   ref,
@@ -205,13 +215,15 @@ export function DocumentEditor({
   label = "Document body",
   placeholder = "Write…",
   maxLength,
+  allowOversizedDraft = false,
   linkOpen: controlledLinkOpen,
   onLinkOpenChange: setControlledLinkOpen,
   onSave,
   toolbarTarget = null,
   source: sourceMode = false,
   onSourceChange,
-}: DocumentEditorProps) {
+  linkVisit = false,
+}: HostDocumentEditorProps) {
   const field = variant === "field";
   const [content, setContent] = useState(() =>
     documentContent(value, field, !!images),
@@ -441,7 +453,12 @@ export function DocumentEditor({
                 aria-label={label}
                 aria-describedby={describedBy}
                 aria-invalid={invalid || undefined}
-                maxLength={Math.min(maxLength, MAX_MARKDOWN_LENGTH)}
+                maxLength={Math.min(
+                  maxLength,
+                  allowOversizedDraft
+                    ? DOCUMENT_DRAFT_LENGTH
+                    : DOCUMENT_MARKDOWN_LENGTH,
+                )}
                 markdownMode="document"
                 images={editing ? images : undefined}
                 preservePlainTextLineBreaks={field}
@@ -538,6 +555,7 @@ export function DocumentEditor({
           disabled={disabled || !editing}
           destinations={destinations}
           limitLabel="document"
+          visit={linkVisit}
           close={() => onLinkOpenChange(false)}
         />
       )}

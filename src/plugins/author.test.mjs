@@ -33,7 +33,7 @@ test("generated author package exposes shared messages, captured-read Undo, host
       join(dir, "consumer.ts"),
       `
 import { createElement } from "react";
-import type { Context, DocumentEditorProps, DocumentEditorHandle, DocumentEditorSelection, ChannelMembersDialogProps, ChannelGeneralAccessProps, GeneralAccessPolicy, MemberChange, Delivery, HarnessConversation, McpHandler, StandaloneTurn, TurnResult, DecisionResult, Host, HostRequestOnceOptions, AddedTool, AddedToolContext, AddedToolReply, BuzzClient, Media, HostByteUpload, HostByteRequest, HostByteResponse, HostBytePostRequest, HostBytePostResponse, HostSavedBytes, WebhookGatewayError, PluginManifest, NamingPolicy, PageNavigation, PageReloadHandler, PagePreviewProps, PageSidebarProps, SidebarCardBodyProps, SidebarCardContribution, SidebarSectionContribution, SidebarSections, SidebarRowContribution, SidebarRows, SoloNavigation, SoloRegionBinding, ReadMutationResult, UnreadCapability, Backdrops, PluginUi, OutgoingMessage, SendGate, Seen, Notices, NotificationDockBadge, DeviceSettings, SettingState } from "@buzz/author";
+import type { ChannelCreationErrorCode, ChannelCreationNames, Context, DocumentEditorProps, DocumentEditorHandle, DocumentEditorSelection, ChannelMembersDialogProps, ChannelGeneralAccessProps, GeneralAccessPolicy, MemberChange, Delivery, HarnessConversation, McpHandler, StandaloneTurn, TurnResult, DecisionResult, Host, HostRequestOnceOptions, AddedTool, AddedToolContext, AddedToolReply, BuzzClient, Media, HostByteUpload, HostByteRequest, HostByteResponse, HostBytePostRequest, HostBytePostResponse, HostSavedBytes, WebhookGatewayError, PluginManifest, NamingPolicy, PageNavigation, PageReloadHandler, PagePreviewProps, PageSidebarProps, SidebarCardBodyProps, SidebarCardContribution, SidebarSectionContribution, SidebarSections, SidebarRowContribution, SidebarRows, SoloNavigation, SoloRegionBinding, ReadMutationResult, UnreadCapability, Backdrops, PluginUi, OutgoingMessage, SendGate, DetailsPolicy, DetailsPolicyContext, ConversationKind, Seen, Notices, NotificationDockBadge, DeviceSettings, SettingState } from "@buzz/author";
 export const manifest: PluginManifest = {
   id: "example.plugin", name: "Example", apiVersion: 1,
   host: {
@@ -73,6 +73,12 @@ export function apply(ctx: Context) {
     void relaySession.channelCreation.create({ name: "Imported", visibility: "private", migration: "example-import" });
     void relaySession.memberAdditions.add("channel", "person", { migration: "example-import" });
   }
+  if (relaySession.channelCreation.supportsSectionAndTemplate === true) {
+    const [first]: readonly Readonly<{ id: string; name: string }>[] = relaySession.channelCreation.templates();
+    const stopTemplates: () => void = relaySession.channelCreation.subscribeTemplates(() => {});
+    const names: ChannelCreationNames = { section: "Review", template: first?.id };
+    void relaySession.channelCreation.create({ name: "review", visibility: "open", ...names }).catch((error: { code?: ChannelCreationErrorCode }) => error.code === "section_not_found");
+  }
   const sharingPolicy: GeneralAccessPolicy = { subject: "record", allowPublic: false, visibilityDescription: () => "Record access changes." };
   const general: ChannelGeneralAccessProps = { capability: ctx.relay.snapshot().session.channelDetails, channelId: "record", policy: sharingPolicy };
   const picker: ChannelMembersDialogProps = { session: ctx.relay.snapshot().session, channelId: "record", trigger: { current: null }, close() {},
@@ -82,6 +88,8 @@ export function apply(ctx: Context) {
   createElement(ctx.conversation.ui.MembersDialog, picker);
   const gate: SendGate = { id: "later", hold: (message: OutgoingMessage) => message.text === "Later" };
   ctx.conversation.registerSendGate(gate);
+  const detailsPolicy: DetailsPolicy = { id: "solo", title: "Solo", opensByDefault: (_message, context: DetailsPolicyContext) => { const kind: ConversationKind | undefined = context.conversationKind; return kind === "solo" && !context.isLatest ? true : undefined; } };
+  ctx.conversation.registerDetailsPolicy(detailsPolicy);
   const held: OutgoingMessage = { channelId: "record", text: "Later", recipients: [], references: [], attachments: [], picks: {} };
   const sent: Promise<string> = ctx.conversation.publish(ctx.relay.snapshot().session, held);
   void sent;

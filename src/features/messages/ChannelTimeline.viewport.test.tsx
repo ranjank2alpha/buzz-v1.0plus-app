@@ -209,6 +209,104 @@ function activityFixture() {
   return { owner, updates, content };
 }
 
+it.each([
+  ["added to the conversation", "member_joined"],
+  ["removed from the conversation", "member_removed"],
+] as const)(
+  "keeps a live bubble on the request as the only working cue when a note about someone %s lands mid-turn",
+  (_case, type) => {
+    const { owner, content } = activityFixture();
+    try {
+      const request: ChannelMessage = {
+        id: "request",
+        channelId: "alpha",
+        authorId: "person",
+        createdAt: 100,
+        content: "Is there an update all option?",
+        mentions: ["agent"],
+        attachments: [],
+        reactions: [],
+        participants: [],
+        replyCount: 0,
+      };
+      const note: ChannelMessage = {
+        id: "note",
+        channelId: "alpha",
+        authorId: "person",
+        createdAt: 101,
+        content: "",
+        membership: { type, actor: "person", target: "agent" },
+        mentions: [],
+        attachments: [],
+        reactions: [],
+        participants: [],
+        replyCount: 0,
+      };
+      const activity = owner.session.agentActivity.snapshot();
+      const snapshot = {
+        ...activity,
+        local: [
+          {
+            scope: "test",
+            agent: "agent",
+            channelId: "alpha",
+            messageId: "request",
+            threadRootId: "request",
+            state: "working" as const,
+            startedAt: 1,
+            step: { tool: "Read", target: "notes.txt" },
+          },
+        ],
+      };
+      const queries = {
+        ...owner.session,
+        agentActivity: {
+          ...owner.session.agentActivity,
+          snapshot: () => snapshot,
+        },
+      };
+      const ui = (rows: ChannelMessage[]) => (
+        <ActivityIndicatorPresentation>
+          <TypingPresentation active>
+            <LiveBubble session={queries} messageId="request" />
+            {content(rows, undefined, true, queries)}
+            <TypingIndicator
+              audience="humans"
+              session={queries}
+              channelId="alpha"
+            />
+          </TypingPresentation>
+        </ActivityIndicatorPresentation>
+      );
+      const cue = () =>
+        screen.queryByRole("button", {
+          name: /^(Activity: .*working|Reading notes\.txt)$/,
+        });
+      const status = () =>
+        screen.getByRole("status", { name: "Conversation activity" });
+      const view = render(ui([request]));
+      expect(cue()).toBeNull();
+      expect(status()).toBeEmptyDOMElement();
+      // A membership note is not a newer message that hides the bubble, so the
+      // end of the conversation does not show the same work a second time.
+      view.rerender(ui([request, note]));
+      expect(cue()).toBeNull();
+      expect(status()).toBeEmptyDOMElement();
+      // A real newer message still brings the cue to the end.
+      view.rerender(
+        ui([
+          request,
+          note,
+          { ...request, id: "follow-up", createdAt: 102, content: "Also…" },
+        ]),
+      );
+      expect(cue()).toBeVisible();
+    } finally {
+      owner.dispose();
+    }
+  },
+);
+
 it("shows one latest-agent preview, retains expanded history through appends, and folds back", () => {
   const { owner, updates, content } = activityFixture();
   try {

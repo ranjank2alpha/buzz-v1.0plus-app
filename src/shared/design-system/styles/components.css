@@ -172,11 +172,14 @@
     height: var(--space-4);
   }
   /* Small identity buttons: leading avatars sit as close to the leading
-     edge as to the top and bottom, and a trailing icon tucks in to match. */
+     edge as to the top and bottom, and a trailing icon tucks in to match.
+     The inset keeps a small avatar within the small control height, so the
+     button lines up with icon buttons and avatar buttons in the same row. */
   .buzz-button[data-size="sm"]:has(
     > .buzz-button-label > [data-avatar-stack]:first-child
   ) {
-    padding-inline: var(--space-1h) var(--space-3);
+    padding-block: var(--space-1);
+    padding-inline: var(--space-1) var(--space-3);
   }
   .buzz-button[data-size="lg"] {
     min-height: var(--size-control-lg);
@@ -2361,6 +2364,21 @@
     > :is(.navigation-card-row, .navigation-card-footer) {
     --text-subtle: var(--text-row-selected-subtle);
   }
+  /* The sidebar's selected fill brings its own ink, wherever the card sits.
+     Inside the sidebar its navigation recipe already supplies this ink; a card
+     elsewhere, like the All plugins popover or a plugin's own page, would
+     otherwise keep standard text on the fill. Its glyph controls (reorder,
+     pin) take the same ink, at rest and on hover. */
+  .navigation-card:not([data-tone="tonal"], [data-tone="inset"]):has(
+    > .navigation-card-row [aria-current="page"]
+  ) > :is(.navigation-card-row, .navigation-card-footer) {
+    --navigation-item-text: var(--text-sidebar-selected);
+    --text-subtle: var(--text-sidebar-selected);
+    --text-metadata: var(--text-sidebar-selected);
+    --text-quiet-control: var(--text-sidebar-selected);
+    --text-standard: var(--text-sidebar-selected);
+    color: var(--text-sidebar-selected);
+  }
   /* Collection selection is neutral; route selection above keeps sidebar paint. */
   .navigation-card:not([data-tone="tonal"], [data-tone="inset"]):has(
     > .navigation-card-row [aria-current="true"]
@@ -2734,6 +2752,41 @@
   .buzz-badge[data-tone="success"] {
     background: var(--surface-categorical-green);
     color: var(--text-categorical-green);
+  }
+
+  .buzz-badge[data-tone="warning"] {
+    background: var(--affordance-warning);
+    color: var(--text-warning);
+  }
+  .buzz-badge[data-tone="danger"] {
+    background: var(--affordance-danger);
+    color: var(--text-danger);
+  }
+
+  .buzz-meter {
+    display: grid;
+    gap: var(--space-1);
+  }
+  .buzz-meter[data-compact] {
+    inline-size: var(--space-8);
+  }
+  .buzz-meter-value {
+    color: var(--text-standard);
+    font-variant-numeric: tabular-nums;
+  }
+  .buzz-meter-track {
+    height: var(--space-1h);
+    overflow: hidden;
+    border-radius: var(--radius-pill);
+    background: var(--affordance-subtle);
+  }
+  .buzz-meter[data-compact] .buzz-meter-track {
+    height: var(--space-1);
+  }
+  .buzz-meter-indicator {
+    display: block;
+    border-radius: inherit;
+    background: var(--icon-status-progress);
   }
 
   /* Quiet count: a circle for one digit, a pill for more. */

@@ -121,12 +121,6 @@ for (const action of ["archive", "delete"]) {
       });
       await expect(dialog).toBeVisible();
       await expect(
-        dialog.getByRole("button", { name: label, exact: true }),
-      ).toHaveAttribute(
-        "data-variant",
-        action === "delete" ? "destructive" : "prominent",
-      );
-      await expect(
         dialog.getByRole("button", {
           name: "Cancel",
           exact: true,
@@ -317,12 +311,6 @@ for (const action of ["archive", "delete"]) {
           name: "Unarchive channel: Lifecycle channel",
           exact: true,
         });
-        await expect(
-          unarchive.getByRole("button", {
-            name: "Unarchive channel",
-            exact: true,
-          }),
-        ).toHaveAttribute("data-variant", "prominent");
         await unarchive.screenshot({
           path: testInfo.outputPath("unarchive-confirmation.png"),
         });

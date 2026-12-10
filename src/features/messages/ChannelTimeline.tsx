@@ -26,6 +26,7 @@ import {
 import { DayDivider } from "./MessageTimestamp";
 import type {
   ConversationExtensions,
+  ConversationKind,
   ConversationWorkspaceProps,
 } from "../conversation/contracts";
 import type { RelaySession } from "../relay/session";
@@ -48,6 +49,7 @@ import { MessageContextMenus } from "./MessageActionBar";
 import {
   continuesMessageGroup,
   newestRow,
+  latestConversationMessage,
   publicMessageNeighbor,
 } from "./message-grouping";
 import { calendarDay } from "../../shared/datetime";
@@ -74,7 +76,10 @@ import {
 } from "./use-reading";
 import { useTrailingSheet } from "./use-trailing-sheet";
 import { useMessageReveal } from "./use-message-reveal";
+import { useArrivalAnnouncement } from "./ArrivalAnnouncement";
+import { useComposerWrites } from "./composer-writes";
 import { useMessageLinkOffer } from "./use-message-link-offer";
+import { glideTarget, useWheelSmoothing } from "./wheel-smoothing";
 import type { PageNavigation } from "../navigation/service";
 import { messageViewKey } from "./view-key";
 import { useKnownAgentPubkeys } from "../agents/use-known";
@@ -189,6 +194,12 @@ function afterIdle(callback: () => void) {
 // above the reader so a fling on open stays inside loaded rows.
 const FILL_PAGES = 5;
 const READ_AHEAD_SCREENS = 6;
+/** Within the reach of bottom follow. A mouse-wheel glide is judged where it
+ * will come to rest, as its native notch would have landed in one frame. */
+function nearBottom(element: HTMLElement) {
+  const top = glideTarget(element) ?? element.scrollTop;
+  return latestScrollTop(element) - top < 80;
+}
 // A row's content sits below its day divider and byline, and its virtual item
 // adds group spacing. All depend on the row before it, so older rows landing
 // above can remove them. Offsets of the content from the row and item tops.
@@ -259,7 +270,7 @@ function positionAt(
     }) ??
     mounted.find((candidate) => candidate.getBoundingClientRect().bottom > top);
   return {
-    bottom: latestScrollTop(element) - element.scrollTop < 80,
+    bottom: nearBottom(element),
     ...(row?.dataset.messageId
       ? {
           anchor: {
@@ -295,6 +306,8 @@ export type ChannelTimelineProps = {
   chatPresentation?: boolean | undefined;
   /** False: rows open existing threads but offer none to start; see MessageRow. */
   startsThreads?: boolean | undefined;
+  /** For details policies; see MessageRow. */
+  conversationKind?: ConversationKind | undefined;
   onOpenLink(url: string, origin?: MessageLinkOrigin): boolean;
   canOpenLink?: ((target: string) => boolean) | undefined;
   revealMessageId?: string | undefined;
@@ -363,6 +376,7 @@ function Timeline({
   onOpenMediaReview,
   chatPresentation = false,
   startsThreads = true,
+  conversationKind,
 }: ChannelTimelineProps) {
   // Links outside a message row, such as profiles in a membership notice or an
   // activity preview, open over this conversation's view, as a row's do.
@@ -914,14 +928,17 @@ function Timeline({
       : undefined);
   const rows = chronologicalRows;
   const lastPublicMessage = publicMessageNeighbor(rows, rows.length, -1);
+  // The working cue skips membership notes: one landing mid-turn, such as an
+  // agent's addition to a new chat, must not show the same work twice.
+  const cueMessageId = latestConversationMessage(rows)?.id;
   // The composer's working status follows the same latest message as the cue.
-  useLatestMessageName(queries, channelId, undefined, lastPublicMessage?.id);
+  useLatestMessageName(queries, channelId, undefined, cueMessageId);
   const liveAgents = useLiveConversationAgents(
     queries,
     channelId,
     undefined,
     false,
-    lastPublicMessage?.id,
+    cueMessageId,
   );
   const intent = useRef(0);
   // Keep expansion pending with scroll restoration until the saved row arrives.
@@ -1022,6 +1039,7 @@ function Timeline({
       : [],
   );
   const scroller = useRef<HTMLElement>(null);
+  useWheelSmoothing(scroller, intent);
   const edge = useRef<HTMLDivElement>(null);
   const activityTail = useRef<HTMLDivElement>(null);
   // The trailing card scrolls in its own sheet over the history's end; rows
@@ -1167,8 +1185,10 @@ function Timeline({
   latestPublicId.current = lastPublicMessage?.id;
   const rowsRef = useRef(rows);
   rowsRef.current = rows;
+  // Only the latest message is placed: an older row that opens on its own,
+  // such as one remounting during a scroll, must not take its place.
   const openedDetails = useCallback((id: string) => {
-    autoOpened.current = id;
+    if (id === latestPublicId.current) autoOpened.current = id;
   }, []);
   // Rows the list unmounts come back expanded or folded as they were left.
   const [detailsState] = useState(() => new Map<string, DetailsState>());
@@ -1346,7 +1366,7 @@ function Timeline({
     [rows],
   );
   const updateJumpToLatest = useCallback((element: HTMLElement) => {
-    const bottom = latestScrollTop(element) - element.scrollTop < 80;
+    const bottom = nearBottom(element);
     setShowJumpToLatest(!bottom);
     if (bottom) setNewMessageCount(0);
   }, []);
@@ -1484,6 +1504,31 @@ function Timeline({
     navigation?.target.kind === "conversation" &&
     navigation.target.panel === "members"
   );
+  // A composer-focused opening leaves its own reveal's focus to the composer,
+  // when the conversation has one to take it, and reads the message out instead.
+  const { readingOnly } = useComposerWrites(
+    queries,
+    channelId,
+    chatPresentation,
+  );
+  const composerTakesFocus =
+    navigation?.focus === "composer" &&
+    targetSignal === navigation.signal &&
+    !composerless &&
+    !readingOnly;
+  const [announce, arrivalAnnouncement] = useArrivalAnnouncement(
+    useCallback(
+      (id: string) => rows.find((row) => row.id === id)?.content,
+      [rows],
+    ),
+  );
+  // Once the person moved focus themselves, the message is theirs to find.
+  const announceArrival = useCallback(
+    (row: HTMLElement) => {
+      if (!navigation?.interrupted) announce(row);
+    },
+    [navigation, announce],
+  );
   const linkMessage =
     navigation?.target.kind === "conversation"
       ? navigation.target.messageId
@@ -1515,8 +1560,10 @@ function Timeline({
   }, [navigation, offerMessageLinks, offeringLink, verifiedRoot]);
   useMessageReveal({
     scroller,
-    focus: focusesTarget && inlineTarget?.focus !== false,
+    focus:
+      focusesTarget && inlineTarget?.focus !== false && !composerTakesFocus,
     mark: focusesTarget,
+    arrived: composerTakesFocus ? announceArrival : undefined,
     settled,
     messageId: targetId,
     signal: targetSignal,
@@ -2881,6 +2928,7 @@ function Timeline({
                   onAutoOpenDetails={openedDetails}
                   detailsState={detailsState}
                   latest={!inside && row.id === lastPublicMessage?.id}
+                  conversationKind={conversationKind}
                   day={!inside && day && !disclosure}
                 />
               );
@@ -3008,7 +3056,7 @@ function Timeline({
           inFlow
           session={queries}
           channelId={channelId}
-          latestMessageId={lastPublicMessage?.id}
+          latestMessageId={cueMessageId}
           previousAuthor={
             lastPublicMessage && !lastPublicMessage.membership
               ? lastPublicMessage.authorId
@@ -3019,6 +3067,7 @@ function Timeline({
         />
         <div className={styles.timelineEnd} aria-hidden="true" />
       </div>
+      {arrivalAnnouncement}
       {restSpace}
     </section>
   );

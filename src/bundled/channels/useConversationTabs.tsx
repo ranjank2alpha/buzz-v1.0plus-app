@@ -995,7 +995,15 @@ export function useConversationTabs({
         : undefined;
     const actions = [
       ...(moveInline ? [{ label: "Move inline", run: moveInline }] : []),
-      ...(openChannel ? [{ label: "Open in channel", run: openChannel }] : []),
+      ...(openChannel
+        ? [
+            {
+              label:
+                target?.channelType === "dm" ? "Open in DM" : "Open in channel",
+              run: openChannel,
+            },
+          ]
+        : []),
     ];
     return {
       id: tab.id,

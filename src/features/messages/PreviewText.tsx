@@ -312,13 +312,27 @@ export function PreviewText({
 }) {
   const directory = useReferenceDirectory(session);
   const resolveName = useChannelIdentityNames(session, channelId);
-  const shown = useNearScreen();
   const { content, edited, attachmentSeams: seams } = mentions;
+  const hasMentions =
+    !edited &&
+    (mentions.mentions.length > 0 ||
+      (mentions.mentionReferences?.length ?? 0) > 0);
+  const hasBuzzLink = /buzz:\/\//i.test(text);
+  const mayBind = hasMentions || hasBuzzLink;
+  // Plain previews without mentions or Buzz links never parse Markdown, so
+  // skip scroll-pane geometry reads, IntersectionObserver, and the sync 2nd render.
+  const shown = useNearScreen(mayBind);
   // Binding reruns only when what it reads changes: the body and the names
   // its identities bind by, not every profile the directory loads.
-  const labels = JSON.stringify(
-    mentionLabels(mentionedIds(mentions), directory.profiles, directory.agents),
-  );
+  const labels = hasMentions
+    ? JSON.stringify(
+        mentionLabels(
+          mentionedIds(mentions),
+          directory.profiles,
+          directory.agents,
+        ),
+      )
+    : "[]";
   // Binding parses the body's Markdown, and only for previews on or near the
   // screen whose text can show a name or a channel link. Channel links come
   // from the body's text, not its signed tags, so an edited body keeps them.
@@ -399,6 +413,10 @@ const NEAR = 0.5;
 
 /** The nearest ancestor that scrolls `element`, or none for the window. */
 function scrollPane(element: Element) {
+  const known = element.parentElement?.closest(
+    ".search-palette-scroll, .search-peek-preview",
+  );
+  if (known) return known;
   for (let node = element.parentElement; node; node = node.parentElement)
     if (/auto|scroll|overlay/.test(getComputedStyle(node).overflowY))
       return node;
@@ -408,14 +426,14 @@ function scrollPane(element: Element) {
 /** Whether this preview has been on or near its scroll pane's view. A
  * preview there on its first layout is bound before it paints; the rest bind
  * as they near. */
-function useNearScreen() {
+function useNearScreen(enabled: boolean) {
   const ref = useRef<HTMLSpanElement>(null);
   const [near, setNear] = useState(
     () => typeof IntersectionObserver === "undefined",
   );
   useLayoutEffect(() => {
     const element = ref.current;
-    if (near || !element) return;
+    if (!enabled || near || !element) return;
     const pane = scrollPane(element);
     const view = pane?.getBoundingClientRect() ?? {
       top: 0,
@@ -457,6 +475,6 @@ function useNearScreen() {
     previews.add(element);
     observer.observe(element);
     return release;
-  }, [near]);
+  }, [enabled, near]);
   return { ref, near };
 }

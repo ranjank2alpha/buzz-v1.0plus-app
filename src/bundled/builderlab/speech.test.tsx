@@ -113,6 +113,32 @@ it("sends nothing unless the account may use transcription", async () => {
   expect(native).not.toHaveBeenCalled();
 });
 
+it("is unavailable with a device-bound sign-in", async () => {
+  const h = federatedFixture();
+  h.publish({ deviceBound: true });
+  h.request.mockResolvedValueOnce({
+    status: 200,
+    headers: {},
+    body: JSON.stringify({
+      subject: "user",
+      email: "a@example.com",
+      capabilities: { can_use_hosted_transcription: true },
+    }),
+  });
+  const session = createNativeSession(h.service);
+  await session.signIn();
+  await expect.poll(() => session.snapshot().status).toBe("signed-in");
+  const native = vi.fn<BuilderlabSpeechConnect>();
+  const provider = builderlabSpeechProvider(session, true, native);
+  expect(provider.status()).toBe("needs-setup");
+  await expect(provider.connect(request, { signal })).resolves.toEqual({
+    outcome: "failed",
+    reason: "unavailable",
+  });
+  expect(native).not.toHaveBeenCalled();
+  session.dispose();
+});
+
 it("passes native failures through and refuses unknown replies", async () => {
   const session = createTestSession(async () => credential("first"));
   const native = vi.fn<BuilderlabSpeechConnect>();

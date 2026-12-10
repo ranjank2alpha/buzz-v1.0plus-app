@@ -21,9 +21,14 @@ import {
 import {
   PluginUpdateAction,
   PluginUpdateFailure,
+  PluginUpdateNoticeSetting,
   PluginUpdates,
   PluginUpdatesMenu,
 } from "./PluginUpdates";
+import {
+  recordUpdateNotice,
+  setUpdateNoticeInterval,
+} from "../plugins/update-notice-preference";
 import { PluginMenu } from "./PluginMenu";
 import { ToastProvider } from "../shared/design-system/ui/Toast";
 import {
@@ -43,6 +48,8 @@ import { createPluginInstallRequests } from "../plugins/installer";
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
+  // The notice interval and the last notice time are saved per device.
+  localStorage.clear();
 });
 
 function fixture() {
@@ -403,6 +410,231 @@ it("stops scheduling during configuration recovery after pending discovery", asy
     snapshot.mockRestore();
   }
 });
+
+/** Advances the clock, then lets a newly admitted toast mount. */
+async function after(ms: number) {
+  await act(() => vi.advanceTimersByTimeAsync(ms));
+  await act(() => vi.advanceTimersByTimeAsync(1_000));
+}
+
+it("shows a new update in the top bar at most every 2 hours by default, then offers only the latest release", async () => {
+  vi.useFakeTimers();
+  const visibility = vi
+    .spyOn(document, "visibilityState", "get")
+    .mockReturnValue("visible");
+  const f = fixture();
+  const release = (revision: string) =>
+    f.imports.checkGit.mockResolvedValue({
+      ...f.discovered,
+      candidates: [{ ...f.candidate, revision }],
+    });
+  const notices = () =>
+    screen.queryAllByRole("button", { name: /^Update Notes\./ });
+  const view = f.mount();
+  try {
+    await after(0);
+    expect(notices()).toHaveLength(1);
+    fireEvent.click(
+      screen.getByRole("button", { name: "Dismiss Notes update" }),
+    );
+    expect(notices()).toHaveLength(0);
+
+    release("newer");
+    await after(3_600_000);
+    expect(f.imports.checkGit).toHaveBeenCalledTimes(2);
+    expect(notices()).toHaveLength(0);
+    // The menu still offers the waiting update.
+    fireEvent.click(screen.getByRole("button", { name: "Profile" }));
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    fireEvent.click(screen.getByRole("menuitem", { name: /Plugins/ }));
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    expect(
+      screen.getByRole("menuitem", { name: "Update Notes" }),
+    ).toBeInTheDocument();
+    fireEvent.keyDown(document.activeElement ?? document.body, {
+      key: "Escape",
+    });
+
+    release("newest");
+    await after(3_600_000);
+    expect(f.imports.checkGit).toHaveBeenCalledTimes(3);
+    expect(notices()).toHaveLength(1);
+    expect(f.installRequests.updates?.getSnapshot().candidates).toMatchObject([
+      { id: "example.notes", candidateRevision: "newest" },
+    ]);
+  } finally {
+    view.unmount();
+    visibility.mockRestore();
+  }
+});
+
+it("saves the update notice interval chosen in Manage plugins", async () => {
+  const user = userEvent.setup();
+  const setting = () =>
+    screen.getByRole("combobox", { name: "Update notices" });
+  const view = render(<PluginUpdateNoticeSetting />);
+  expect(setting()).toHaveTextContent("Every 2 hours");
+  await user.click(setting());
+  await user.click(await screen.findByRole("option", { name: "Every hour" }));
+  view.unmount();
+  render(<PluginUpdateNoticeSetting />);
+  expect(setting()).toHaveTextContent("Every hour");
+});
+
+it("keeps a release waiting after a reload until the saved interval ends, and a shown one through restarts", async () => {
+  vi.useFakeTimers();
+  const visibility = vi
+    .spyOn(document, "visibilityState", "get")
+    .mockReturnValue("visible");
+  setUpdateNoticeInterval("1h");
+  recordUpdateNotice(Date.now() - 30 * 60_000);
+  const notices = () =>
+    screen.queryAllByRole("button", { name: /^Update Notes\./ });
+  let f = fixture();
+  let view = f.mount();
+  const restart = async () => {
+    view.unmount();
+    f = fixture();
+    view = f.mount();
+    await after(0);
+  };
+  const dismiss = () =>
+    fireEvent.click(
+      screen.getByRole("button", { name: "Dismiss Notes update" }),
+    );
+  try {
+    await after(0);
+    expect(notices()).toHaveLength(0);
+    await after(30 * 60_000 - 4_000);
+    expect(notices()).toHaveLength(0);
+    await after(3_000);
+    expect(notices()).toHaveLength(1);
+
+    // A restart inside the interval keeps the shown update, and × hides it
+    // only until the next restart.
+    await restart();
+    expect(notices()).toHaveLength(1);
+    dismiss();
+    expect(notices()).toHaveLength(0);
+    await restart();
+    expect(notices()).toHaveLength(1);
+
+    // After × in this session, a newer release waits for the interval.
+    dismiss();
+    setUpdateNoticeInterval("4h");
+    f.imports.checkGit.mockResolvedValue({
+      ...f.discovered,
+      candidates: [{ ...f.candidate, revision: "newer" }],
+    });
+    await after(3_600_000);
+    expect(f.imports.checkGit).toHaveBeenCalledTimes(2);
+    expect(notices()).toHaveLength(0);
+  } finally {
+    view.unmount();
+    visibility.mockRestore();
+  }
+});
+
+it("offers every plugin one check finds in the top bar, even when their results arrive apart", async () => {
+  vi.useFakeTimers();
+  const visibility = vi
+    .spyOn(document, "visibilityState", "get")
+    .mockReturnValue("visible");
+  const f = fixture();
+  const repository = "https://example.com/tasks.git";
+  const tasks: PluginInfo = {
+    ...f.plugin,
+    manifest: { ...f.plugin.manifest, id: "example.tasks", name: "Tasks" },
+    updateSource: { ...f.source, repository },
+  };
+  const configuration = f.state().configuration;
+  if (configuration.status !== "ready") throw new Error("Expected a catalog");
+  configuration.catalog.plugins.push(tasks);
+  let finishTasks: (() => void) | undefined;
+  f.imports.checkGit.mockResolvedValueOnce(f.discovered).mockImplementationOnce(
+    () =>
+      new Promise<ImportPreview>((resolve) => {
+        finishTasks = () =>
+          resolve({
+            ...f.discovered,
+            source: repository,
+            candidates: [{ ...f.candidate, manifest: tasks.manifest }],
+          });
+      }),
+  );
+  const view = f.mount();
+  try {
+    await after(0);
+    if (!finishTasks) throw new Error("Expected the second plugin's check");
+    await act(async () => finishTasks?.());
+    await after(0);
+    expect(
+      screen.getByRole("button", { name: "Update 2 plugins" }),
+    ).toBeInTheDocument();
+  } finally {
+    view.unmount();
+    visibility.mockRestore();
+  }
+});
+
+it.each([
+  "another release is installed",
+  "update checks are turned off and on",
+  "the release is withdrawn",
+] as const)(
+  "holds a later release for the interval after a notice ends because %s",
+  async (change) => {
+    vi.useFakeTimers();
+    const visibility = vi
+      .spyOn(document, "visibilityState", "get")
+      .mockReturnValue("visible");
+    setUpdateNoticeInterval("4h");
+    const f = fixture();
+    const release = (revision: string) =>
+      f.imports.checkGit.mockResolvedValue({
+        ...f.discovered,
+        candidates: [{ ...f.candidate, revision }],
+      });
+    const notices = () =>
+      screen.queryAllByRole("button", { name: /^Update Notes\./ });
+    const view = f.mount();
+    try {
+      await after(0);
+      expect(notices()).toHaveLength(1);
+      if (change === "another release is installed") {
+        await act(async () => {
+          f.plugin.revision = "installed elsewhere";
+          f.emit({});
+        });
+      } else if (change === "update checks are turned off and on") {
+        await act(async () => {
+          f.plugin.updateChecks = false;
+          f.emit({});
+        });
+        await after(0);
+        await act(async () => {
+          f.plugin.updateChecks = true;
+          f.emit({});
+        });
+      } else {
+        release(f.plugin.revision);
+        await after(3_600_000);
+      }
+      await after(0);
+      expect(notices()).toHaveLength(0);
+
+      release("newer");
+      await after(3_600_000);
+      expect(f.installRequests.updates?.getSnapshot().candidates).toMatchObject(
+        [{ candidateRevision: "newer" }],
+      );
+      expect(notices()).toHaveLength(0);
+    } finally {
+      view.unmount();
+      visibility.mockRestore();
+    }
+  },
+);
 
 it.each([true, false])(
   "lets the user override the plugin's default check policy (%s)",

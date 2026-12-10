@@ -6,6 +6,7 @@ import {
   render,
   screen,
 } from "@testing-library/react";
+import { useState } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import type { Contribution } from "../../plugins/contributions";
 import type {
@@ -93,6 +94,98 @@ it("folds past three cards and opens links through the host", () => {
   expect(onOpenLink).toHaveBeenCalledWith("https://5.example/");
   fireEvent.click(screen.getByRole("button", { name: "Show fewer previews" }));
   expect(screen.getAllByRole("button", { name: /^web/ })).toHaveLength(3);
+});
+
+it("leaves cards that draw nothing out of the fold", async () => {
+  const Removable = ({ url }: LinkPreviewProps) => {
+    const [removed, setRemoved] = useState(false);
+    return removed ? (
+      <span hidden />
+    ) : (
+      <button type="button" onClick={() => setRemoved(true)}>
+        Remove {url}
+      </button>
+    );
+  };
+  const urls = [1, 2, 3, 4, 5].map((n) => `https://${n}.example/`);
+  render(
+    <LinkPreviews
+      links={urls.map((url) => ({ url }))}
+      messageId="m"
+      registry={reader([entry("web", () => true, 100, Removable)])}
+      onOpenLink={() => true}
+    />,
+  );
+  const remove = (n: number) =>
+    act(async () => {
+      fireEvent.click(
+        screen.getByRole("button", { name: `Remove https://${n}.example/` }),
+      );
+    });
+  await remove(1);
+  expect(screen.getAllByRole("button", { name: /^Remove/ })).toHaveLength(3);
+  expect(
+    screen.getByRole("button", { name: "Show 1 more preview" }),
+  ).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Show 1 more preview" }));
+  for (const n of [2, 3, 4, 5]) await remove(n);
+  expect(screen.queryByRole("button", { name: /^Remove/ })).toBeNull();
+  expect(screen.queryByRole("button", { name: /previews?$/ })).toBeNull();
+  expect(
+    screen
+      .getByRole("group", { name: "Link previews" })
+      .hasAttribute("data-drawn"),
+  ).toBe(false);
+});
+
+it("keeps keyboard focus in the previews when the fold button goes away", () => {
+  const Card = ({ url }: LinkPreviewProps) =>
+    /[45]/.test(url) ? (
+      <span hidden />
+    ) : (
+      <button type="button">Open {url}</button>
+    );
+  render(
+    <LinkPreviews
+      links={[1, 2, 3, 4, 5].map((n) => ({ url: `https://${n}.example/` }))}
+      messageId="m"
+      registry={reader([entry("web", () => true, 100, Card)])}
+      onOpenLink={() => true}
+    />,
+  );
+  const fold = screen.getByRole("button", { name: "Show 2 more previews" });
+  fold.focus();
+  fireEvent.click(fold);
+  expect(screen.queryByRole("button", { name: /previews?$/ })).toBeNull();
+  expect(document.activeElement).toBe(
+    screen.getByRole("button", { name: "Open https://1.example/" }),
+  );
+});
+
+it("keeps keyboard focus in the previews when a focused card folds away", async () => {
+  let drawFirst = () => {};
+  const Card = ({ url }: LinkPreviewProps) => {
+    const first = url.includes("1.");
+    const [drawn, setDrawn] = useState(!first);
+    if (first) drawFirst = () => setDrawn(true);
+    return drawn ? <button type="button">Open {url}</button> : <span hidden />;
+  };
+  render(
+    <LinkPreviews
+      links={[1, 2, 3, 4].map((n) => ({ url: `https://${n}.example/` }))}
+      messageId="m"
+      registry={reader([entry("web", () => true, 100, Card)])}
+      onOpenLink={() => true}
+    />,
+  );
+  screen.getByRole("button", { name: "Open https://4.example/" }).focus();
+  await act(async () => drawFirst());
+  expect(
+    screen.getByRole("button", { name: "Show 1 more preview" }),
+  ).toBeTruthy();
+  expect(document.activeElement).toBe(
+    screen.getByRole("button", { name: "Open https://1.example/" }),
+  );
 });
 
 it("lets a card open its plugin's own target while its link opens as before", () => {

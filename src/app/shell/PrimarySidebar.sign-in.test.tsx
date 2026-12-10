@@ -105,7 +105,14 @@ it.each([
   await tryAgainReconnects(h);
 });
 
-it.each(["adapter-refused", "grant-refused", "invalid-response"])(
+it.each([
+  "adapter-refused",
+  "grant-refused",
+  "invalid-response",
+  "sign-in-again",
+  "invalid-dpop-proof",
+  "fresh-authentication-required",
+])(
   "explains a %s issuer refusal and offers Try again, not sign-in",
   async (refusal) => {
     const h = await refusedLive(refusal);

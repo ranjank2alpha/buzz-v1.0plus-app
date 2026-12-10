@@ -352,6 +352,19 @@ html[data-keyboard-navigation] .authorLink:focus-visible {
   outline: 2px solid var(--border-focus);
   outline-offset: 2px;
 }
+.agentProfileButton {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  cursor: pointer;
+}
+html[data-keyboard-navigation] .agentAvatarGroupItem:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 2px;
+}
 .authorAgentIcon {
   display: inline-block;
   width: 1em;
@@ -1102,6 +1115,13 @@ html[data-keyboard-navigation] .attachmentImage:focus-visible {
   flex-wrap: wrap;
   justify-content: flex-start;
 }
+.messageBody
+  [data-reply-connector]
+  > [class~="buzz-button-label"]:not(
+    :has([data-thread-working], [data-thread-draft])
+  ) {
+  flex-wrap: nowrap;
+}
 .messageBody [data-thread-summary] {
   max-width: 100%;
   align-self: flex-start;
@@ -1148,7 +1168,13 @@ html[data-keyboard-navigation] .attachmentImage:focus-visible {
 }
 .messageBody [data-reply-connector] {
   margin-inline-start: calc(var(--space-4) + var(--space-3));
-  max-width: calc(100% - var(--space-4) - var(--space-3));
+  /* Use the row's available width, including the space past a short bubble. */
+  max-width: calc(
+    100cqi -
+    var(--message-side-space) -
+    var(--space-4) -
+    var(--space-3)
+  );
 }
 .messageBody [data-reply-connector]::before {
   content: "";
@@ -2303,7 +2329,8 @@ html[data-keyboard-navigation] .replyBranchCollapse:focus-visible {
    A link preview or attachment under the bubble can be narrower than the
    payload, which media stretches to the row's width. The last of each takes
    the same name, and the last name in tree order wins, so the hook meets the
-   box that ends the row, at the avatar's height.
+   box that ends the row, at the avatar's height. A preview card's wrapper
+   draws no box, so the name goes to what it holds.
    Several files, and a grid of images, fill their box from the start and can
    leave its end empty. A reply on the start side meets its hook at that end,
    so there the last file or tile takes the name too. A reply on the end side
@@ -2327,6 +2354,17 @@ html[data-keyboard-navigation] .replyBranchCollapse:focus-visible {
     .relayedRow *
   )
   > :is([data-link-previews], .messageAttachments)
+  > :last-child:not([data-link-preview-card]),
+:where(.replyItem)
+  .messageContent
+  > .messagePayload:not(
+    [data-message-activity] *,
+    .messageBubble *,
+    .audienceRow *,
+    .relayedRow *
+  )
+  > [data-link-previews]
+  > [data-link-preview-card]:last-child
   > :last-child,
 :where(.replyItem)
   .messageContent
@@ -3292,7 +3330,7 @@ html[data-keyboard-navigation] .rawDiff:focus-visible {
 .message:is([data-actions-revealed], [data-thread-open]):not(.messageHighlight)
   > .messageBody
   > .messageContent
-  .messageBubble:not([data-emoji-only], [data-diff-only]):not(
+  .messageBubble:not([data-emoji-only], [data-unboxed]):not(
     :has(> .text > table:only-child),
     :has(> .text > table:first-child + .edited:last-child)
   ) {
@@ -3303,7 +3341,7 @@ html[data-keyboard-navigation] .rawDiff:focus-visible {
   )
   > .messageBody
   > .messageContent
-  .messageBubble:not([data-emoji-only], [data-diff-only]):not(
+  .messageBubble:not([data-emoji-only], [data-unboxed]):not(
     :has(> .text > table:only-child),
     :has(> .text > table:first-child + .edited:last-child)
   ) {
@@ -3464,7 +3502,7 @@ html[data-keyboard-navigation] .rawDiff:focus-visible {
 }
 /* Neutral content and unboxed renderers keep selection paired with their surface. */
 .messageBubble[data-emoji-only],
-.messageBubble[data-diff-only],
+.messageBubble[data-unboxed],
 .messageBubble .text :is(code, pre, .codeBlock, table),
 .messageBubble .spoiler[data-revealed="true"] {
   --selection-fill: var(--surface-text-selection);
@@ -3938,7 +3976,7 @@ html[data-keyboard-navigation] .audienceEntry:has(.audienceLine:focus-visible) {
     :has(
       > .messageBody
         > .messageContent
-        .messageBubble:not([data-emoji-only], [data-diff-only])
+        .messageBubble:not([data-emoji-only], [data-unboxed])
     )
   ),
   :has(
@@ -3985,7 +4023,7 @@ html[data-keyboard-navigation] .audienceEntry:has(.audienceLine:focus-visible) {
 .messageHighlight
   > .messageBody
   > .messageContent
-  .messageBubble:not([data-emoji-only], [data-diff-only]):not(
+  .messageBubble:not([data-emoji-only], [data-unboxed]):not(
     :has(> .text > table:only-child),
     :has(> .text > table:first-child + .edited:last-child)
   )::after {
@@ -4115,24 +4153,31 @@ html[data-keyboard-navigation]
 }
 
 /* A standalone renderer already owns its surface. Mixed prose keeps its bubble. */
-.messageBubble[data-diff-only],
+.messageBubble[data-unboxed],
 .messageBubble:has(> .text > table:only-child),
 .messageBubble:has(> .text > table:first-child + .edited:last-child) {
   padding: 0;
   background: transparent;
   color: var(--text-standard);
   --message-link: var(--text-link);
-  /* A table's reactions stay in the bubble, which is now see-through, so they
-     sit on the panel and drop your bubble's pairing. */
+  /* Reactions under a table or a renderer that owns its surface stay in the
+     bubble, which is now see-through, so they sit on the panel and drop your
+     bubble's pairing. */
   --reaction-surface: initial;
   --reaction-ink: initial;
   --reaction-self-surface: initial;
   --reaction-self-ink: initial;
-  /* An edited marker there sits on the panel too. */
+  /* An edited marker, mentions and state icons there sit on the panel too. */
   --message-metadata: initial;
+  --mention-fill: initial;
+  --mention-hover: initial;
+  --mention-text: initial;
+  --message-icon-subtle: initial;
+  --message-icon-success: initial;
+  --message-icon-categorical-purple: initial;
 }
 /* Unboxed renderers have no inner gutter for the reaction strip to outdent. */
-.message .messageBubble[data-diff-only] > .reactions,
+.message .messageBubble[data-unboxed] > .reactions,
 .message .messageBubble:has(> .text > table:only-child) > .reactions,
 .message
   .messageBubble:has(> .text > table:first-child + .edited:last-child)

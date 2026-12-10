@@ -467,3 +467,26 @@ it("refuses a Canvas whose escaped signed event would exceed the relay frame", a
   ).rejects.toThrow("too large to publish");
   expect(stored).toHaveLength(1);
 });
+
+it("bounds agent artifact saves by content and the advertised frame", async () => {
+  const buzz = client();
+  const template = {
+    kind: 45010,
+    content: "x".repeat(256 * 1024),
+    tags: [["h", "c"]],
+  };
+  const clock = vi.spyOn(Date, "now");
+  const start = Date.now();
+  clock.mockReturnValue(start);
+  response = () => ({ limitation: { max_message_length: 300 * 1024 } });
+  await buzz.publish(template);
+  await expect(
+    buzz.publish({ ...template, content: `${template.content}x` }),
+  ).rejects.toThrow(/too large/);
+  response = () => ({ limitation: { max_message_length: 256 * 1024 } });
+  await buzz.publish(template);
+  clock.mockReturnValue(start + 60_000);
+  await expect(buzz.publish(template)).rejects.toThrow(/too large/);
+  expect(stored).toHaveLength(2);
+  clock.mockRestore();
+});

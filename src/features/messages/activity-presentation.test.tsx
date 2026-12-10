@@ -470,3 +470,91 @@ it("binds an agent update to the request it claims only when that is a loaded hu
   expect(flatRows.get("answersFirst")?.requestId).toBe("first");
   expect(flatRows.get("toThreadReply")?.requestId).toBe("second");
 });
+
+it("lets a membership note follow an agent's activity without retiring its working cue", () => {
+  const row = (id: string, extra: Partial<ChannelMessage>) =>
+    ({
+      id,
+      channelId: "channel",
+      authorId: agent,
+      content: id,
+      createdAt: 1,
+      mentions: [],
+      participants: [],
+      attachments: [],
+      reactions: [],
+      replyCount: 0,
+      ...extra,
+    }) as ChannelMessage;
+  const update = row("update", { audience: "agents" });
+  const note = row("note", {
+    authorId: "person",
+    createdAt: 2,
+    content: "",
+    membership: { type: "member_joined", actor: "person", target: "other" },
+  });
+  const message = row("message", { authorId: "person", createdAt: 3 });
+  const present = (rows: ChannelMessage[]) =>
+    activityPresentation(rows, undefined, new Set([agent]));
+  // A note about who joined sits beside the work; it is not a newer message.
+  const noted = present([update, note]);
+  expect(noted.groups[0]?.followingMessage).toBeUndefined();
+  expect(noted.byRow.get("update")).toMatchObject({
+    followed: false,
+    ownsLive: true,
+  });
+  // The first real message after the note is what follows the work.
+  const followed = present([update, note, message]);
+  expect(followed.groups[0]?.followingMessage?.id).toBe("message");
+  expect(followed.byRow.get("update")?.followed).toBe(true);
+});
+
+it("keeps one live owner when a membership note splits an agent's activity", () => {
+  const row = (id: string, createdAt: number, extra: Partial<ChannelMessage>) =>
+    ({
+      id,
+      channelId: "channel",
+      authorId: agent,
+      content: id,
+      createdAt,
+      mentions: [],
+      participants: [],
+      attachments: [],
+      reactions: [],
+      replyCount: 0,
+      ...extra,
+    }) as ChannelMessage;
+  const first = row("first", 1, { audience: "agents" });
+  const note = row("note", 2, {
+    authorId: "person",
+    content: "",
+    membership: { type: "member_joined", actor: "person", target: "other" },
+  });
+  const second = row("second", 3, { audience: "agents" });
+  const message = row("message", 4, { authorId: "person" });
+  const owners = (rows: ChannelMessage[]) => {
+    const presented = activityPresentation(rows, undefined, new Set([agent]));
+    return {
+      groups: presented.groups.map((group) => group.ids),
+      live: [...presented.byRow]
+        .filter(([, value]) => value.ownsLive)
+        .map(([id]) => id),
+      followed: [...presented.byRow]
+        .filter(([, value]) => value.followed)
+        .map(([id]) => id),
+    };
+  };
+  // The note still separates the visible groups, but only the newest update
+  // owns the live work.
+  expect(owners([first, note, second])).toEqual({
+    groups: [["first"], ["second"]],
+    live: ["second"],
+    followed: ["first"],
+  });
+  // A genuine follow-up then follows the newest update too.
+  expect(owners([first, note, second, message])).toEqual({
+    groups: [["first"], ["second"]],
+    live: [],
+    followed: ["first", "second"],
+  });
+});

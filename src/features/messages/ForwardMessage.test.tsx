@@ -21,6 +21,7 @@ import {
 import { ToastProvider } from "../../shared/design-system/ui/Toast";
 import { createNavigationController } from "../navigation/controller";
 import { createMemoryHistory } from "../navigation/history";
+import type { OpenTarget } from "../navigation/targets";
 import { forwardBody } from "../relay/forwarded-message";
 import type { ChannelSummary, ChannelMessage } from "../relay/contracts";
 import type { OutboxRecovery, OutgoingEvent } from "../relay/outbox";
@@ -147,12 +148,19 @@ function setup({
   nested = false,
   content = <Trigger />,
   unavailable = false,
+  initialTarget = {
+    version: 1,
+    kind: "conversation",
+    channelId: "alpha",
+    scope: { viewer, communityOrigin: "https://relay.example" },
+  } as OpenTarget,
 }: {
   saved?: OutgoingEvent[];
   nested?: boolean;
   content?: ReactNode;
   /** The source message can't be read: deleted, or no longer the viewer's. */
   unavailable?: boolean;
+  initialTarget?: OpenTarget;
 } = {}) {
   const history = createMemoryHistory();
   const controller = createNavigationController(history);
@@ -164,12 +172,7 @@ function setup({
   };
   navigation.subscribe(complete);
   complete();
-  void navigation.open({
-    version: 1,
-    kind: "conversation",
-    channelId: "alpha",
-    scope: { viewer, communityOrigin: "https://relay.example" },
-  });
+  void navigation.open(initialTarget);
   stops.push(controller.dispose);
   const channels = { status: "ready", channels: [] as ChannelSummary[] },
     profiles = new Map();
@@ -1255,4 +1258,114 @@ it("reports a refused Copy as forward in a toast, and leaves the button's label 
   expect(refusal.closest(".buzz-toast")).not.toBeNull();
   expect(copy).toHaveTextContent(/^Copy as forward$/);
   expect(copyStatus()).toBe("");
+});
+
+it("forwards in place on a non-conversation page without leaving it, and retires on Cancel or send", async () => {
+  const user = userEvent.setup();
+  const pageTarget = {
+    version: 1 as const,
+    kind: "page" as const,
+    pluginId: "buzz.inbox",
+    pageId: "inbox",
+  };
+  const { navigation, messages } = setup({ initialTarget: pageTarget });
+  await user.click(screen.getByRole("button", { name: "Forward source" }));
+  await screen.findByRole("dialog", { name: "Forward message" });
+  expect(navigation.snapshot().entry.target).toEqual(pageTarget);
+
+  await user.click(screen.getByRole("button", { name: "Cancel" }));
+  await waitFor(() =>
+    expect(
+      screen.queryByRole("dialog", { name: "Forward message" }),
+    ).not.toBeInTheDocument(),
+  );
+  expect(navigation.snapshot().entry.target).toEqual(pageTarget);
+
+  await choose(user);
+  expect(navigation.snapshot().entry.target).toEqual(pageTarget);
+  await user.click(
+    screen.getByRole("button", { name: "Forward to Avery Chen" }),
+  );
+  await screen.findByText("Message forwarded to Avery Chen");
+  await waitFor(() =>
+    expect(
+      screen.queryByRole("dialog", { name: "Forward message" }),
+    ).not.toBeInTheDocument(),
+  );
+  expect(navigation.snapshot().entry.target).toEqual(pageTarget);
+  expect(messages.send).toHaveBeenCalledTimes(1);
+
+  await user.click(screen.getByRole("button", { name: "Open Avery Chen" }));
+  await waitFor(() =>
+    expect(navigation.snapshot().entry.target).toEqual({
+      version: 1,
+      kind: "conversation",
+      scope: { viewer, communityOrigin: "https://relay.example" },
+      channelId: destination,
+      messageId: "e".repeat(64),
+    }),
+  );
+  act(() => navigation.back());
+  expect(navigation.snapshot().entry.target).toEqual(pageTarget);
+});
+
+it("hides a local forward dialog when navigating to a different page visit", async () => {
+  const user = userEvent.setup();
+  const pageTarget = {
+    version: 1 as const,
+    kind: "page" as const,
+    pluginId: "buzz.inbox",
+    pageId: "inbox",
+  };
+  const { navigation } = setup({ initialTarget: pageTarget });
+  await user.click(screen.getByRole("button", { name: "Forward source" }));
+  await screen.findByRole("dialog", { name: "Forward message" });
+
+  act(() => {
+    void navigation.open({
+      version: 1,
+      kind: "page",
+      pluginId: "buzz.inbox",
+      pageId: "inbox",
+      route: { version: 1, params: { activity: "mentions" } },
+    });
+  });
+  await waitFor(() =>
+    expect(
+      screen.queryByRole("dialog", { name: "Forward message" }),
+    ).not.toBeInTheDocument(),
+  );
+});
+
+it("preserves an outer non-dialog forward handler when nested without navigation", async () => {
+  const user = userEvent.setup();
+  const history = createMemoryHistory();
+  const controller = createNavigationController(history);
+  const navigation = controller.navigation;
+  stops.push(controller.dispose);
+  const session = {
+    viewer,
+    directMessages: { available: true },
+  } as unknown as RelaySession;
+  render(
+    <ForwardMessageProvider
+      session={session}
+      scope={scope}
+      navigation={navigation}
+    >
+      <ForwardMessageProvider
+        session={session}
+        scope={scope}
+        navigation={undefined}
+      >
+        <Trigger />
+      </ForwardMessageProvider>
+    </ForwardMessageProvider>,
+  );
+  await user.click(screen.getByRole("button", { name: "Forward source" }));
+  expect(navigation.snapshot().entry.target).toMatchObject({
+    kind: "conversation",
+    channelId: "alpha",
+    forward: messageId,
+  });
 });

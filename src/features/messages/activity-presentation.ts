@@ -180,6 +180,16 @@ export function activityPresentation(
     const index = positions.get(id);
     return index === undefined ? undefined : rows[index + offset];
   };
+  /** The first row after `id` that is not a membership note: a note about who
+   * joined or left sits beside the work, so it does not follow it. */
+  const nextMessage = (id: string) => {
+    positions ??= new Map(rows.map((row, index) => [row.id, index]));
+    const index = positions.get(id);
+    if (index === undefined) return undefined;
+    for (let next = index + 1; next < rows.length; next++)
+      if (!rows[next]?.membership) return rows[next];
+    return undefined;
+  };
   // Each agent row's exact request: its publishing run, else a signed claim
   // naming a loaded human request in the same conversation.
   const causes = publishedRequests(rows, snapshot);
@@ -303,7 +313,7 @@ export function activityPresentation(
       latest,
       participants,
       requestId: requests.get(first.id) ?? first.threadRootId,
-      followingMessage: neighbor(latest.id, 1),
+      followingMessage: nextMessage(latest.id),
     };
     const { retired, working, outcomes } = activityStatus(
       group,

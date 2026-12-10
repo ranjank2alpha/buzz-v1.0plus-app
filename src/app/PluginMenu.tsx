@@ -14,6 +14,7 @@ import { Button } from "../shared/design-system/ui/Button";
 import { AlertDialog } from "../shared/design-system/ui/AlertDialog";
 import { Dialog } from "../shared/design-system/ui/Dialog";
 import { PluginAccessReview } from "./PluginAccessReview";
+import { useProtectionNotice } from "./plugin-protection";
 
 export function PluginMenu({
   plugin,
@@ -39,6 +40,11 @@ export function PluginMenu({
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  const protection = useProtectionNotice(
+    plugins,
+    plugin.manifest.id,
+    confirmDelete,
+  );
   const [confirmRollback, setConfirmRollback] = useState(false);
   const [rollingBack, setRollingBack] = useState(false);
   const [rollbackError, setRollbackError] = useState<string | null>(null);
@@ -194,7 +200,7 @@ export function PluginMenu({
       {confirmDelete && (
         <AlertDialog
           title={`Delete ${plugin.manifest.name}?`}
-          description="Removes this plugin and its rollback history from Buzz. You can install it again later."
+          description={`Removes this plugin and its rollback history from Buzz. You can install it again later.${protection ?? ""}`}
           pending={busy || deleting}
           finalFocus={deleteTrigger}
           initialFocus={cancelDelete}
@@ -210,7 +216,7 @@ export function PluginMenu({
               </Button>
               <Button
                 variant="destructive"
-                disabled={busy || deleting}
+                disabled={busy || deleting || protection === undefined}
                 onClick={async () => {
                   if (busy || deleting) return;
                   setDeleting(true);

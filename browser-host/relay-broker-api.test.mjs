@@ -119,6 +119,7 @@ async function harness(
   return {
     base,
     server,
+    key,
     event,
     calls,
     publications: socket.publications,
@@ -214,7 +215,7 @@ test("saves the full Doc when only its signed preview exceeds the frame limit", 
     channel: "22222222-2222-4222-8222-222222222222",
   };
   const created_at = Math.floor(Date.now() / 1000);
-  const markdown = 'Preview text and "quoted" café. '.repeat(28);
+  const markdown = 'Preview text and "quoted" café. '.repeat(2200);
   const nearLimit = {
     ...docTemplate(address, { title: "Runbook", markdown }),
     created_at,
@@ -665,22 +666,21 @@ test("media proxy returns generic files as neutralized authenticated downloads",
   }
 });
 
-test("media proxy neutralizes active content as downloads", async () => {
-  const activeTypes = [
-    "text/html",
-    "image/svg+xml",
-    "image/svg+xml; charset=utf-8",
-    "IMAGE/SVG+XML",
-  ];
-  for (const contentType of activeTypes) {
-    const bytes = Buffer.from(`<script>${contentType}</script>`);
+test("media proxy neutralizes active, joined and missing content types as downloads", async () => {
+  for (const headers of [
+    { "Content-Type": "text/html" },
+    { "Content-Type": "image/svg+xml" },
+    { "Content-Type": "image/svg+xml; charset=utf-8" },
+    { "Content-Type": "IMAGE/SVG+XML" },
+    { "Content-Type": "image/png, image/svg+xml" },
+    { "Content-Type": "" },
+    {},
+  ]) {
+    const bytes = Buffer.from(`<script>${JSON.stringify(headers)}</script>`);
     const h = await harness(
       () =>
         new Response(bytes, {
-          headers: {
-            "Content-Type": contentType,
-            "Content-Length": String(bytes.length),
-          },
+          headers: { ...headers, "Content-Length": String(bytes.length) },
         }),
     );
     try {
@@ -692,36 +692,11 @@ test("media proxy neutralizes active content as downloads", async () => {
         "application/octet-stream",
       );
       expect(response.headers.get("content-disposition")).toBe("attachment");
+      expect(response.headers.get("accept-ranges")).toBeNull();
       expect(Buffer.from(await response.arrayBuffer())).toEqual(bytes);
     } finally {
       await h.close();
     }
-  }
-});
-
-test("media proxy neutralizes comma-joined content types as downloads", async () => {
-  const bytes = Buffer.from("fake png then svg");
-  const h = await harness(
-    () =>
-      new Response(bytes, {
-        headers: {
-          "Content-Type": "image/png, image/svg+xml",
-          "Content-Length": String(bytes.length),
-        },
-      }),
-  );
-  try {
-    const response = await fetch(
-      `${h.base}/api/relay/media?url=${encodeURIComponent(`${fixtureRelayUrl}/media/${blob}`)}`,
-    );
-    expect(response.status).toBe(200);
-    expect(response.headers.get("content-type")).toBe(
-      "application/octet-stream",
-    );
-    expect(response.headers.get("content-disposition")).toBe("attachment");
-    expect(Buffer.from(await response.arrayBuffer())).toEqual(bytes);
-  } finally {
-    await h.close();
   }
 });
 
@@ -746,31 +721,6 @@ test("media proxy strips smuggled inline content type parameters", async () => {
     expect(Buffer.from(await response.arrayBuffer())).toEqual(bytes);
   } finally {
     await h.close();
-  }
-});
-
-test("media proxy neutralizes missing or empty content types as downloads", async () => {
-  for (const headers of [{}, { "Content-Type": "" }]) {
-    const bytes = Buffer.from("unknown bytes");
-    const h = await harness(
-      () =>
-        new Response(bytes, {
-          headers: { ...headers, "Content-Length": String(bytes.length) },
-        }),
-    );
-    try {
-      const response = await fetch(
-        `${h.base}/api/relay/media?url=${encodeURIComponent(`${fixtureRelayUrl}/media/${blob}`)}`,
-      );
-      expect(response.status).toBe(200);
-      expect(response.headers.get("content-type")).toBe(
-        "application/octet-stream",
-      );
-      expect(response.headers.get("content-disposition")).toBe("attachment");
-      expect(Buffer.from(await response.arrayBuffer())).toEqual(bytes);
-    } finally {
-      await h.close();
-    }
   }
 });
 
@@ -917,68 +867,43 @@ test("media deadline cancels the response pipeline after headers", async () => {
   }
 });
 
-test("media proxy streams authenticated video ranges and preserves seek headers", async () => {
-  const bytes = Buffer.from("video-range");
-  const h = await harness((call) => {
-    expect(call.url).toBe(`${fixtureRelayUrl}/media/${blob}.mp4`);
-    expect(call.headers.Range).toBe("bytes=100-");
-    return new Response(bytes, {
-      status: 206,
-      headers: {
-        "Content-Type": 'video/mp4; codecs="avc1.42E01E"',
-        "Content-Length": String(bytes.length),
-        "Content-Range": "bytes 100-110/1000",
-        "Accept-Ranges": "bytes",
-      },
+test.each([
+  ["mp4", 'video/mp4; codecs="avc1.42E01E"', "video/mp4"],
+  ["mp3", "Audio/MPEG; charset=utf-8", "audio/mpeg"],
+])(
+  "media proxy streams authenticated .%s ranges and preserves seek headers",
+  async (extension, upstreamType, mediaType) => {
+    const bytes = Buffer.from("media-range");
+    const h = await harness((call) => {
+      expect(call.url).toBe(`${fixtureRelayUrl}/media/${blob}.${extension}`);
+      expect(call.headers.Range).toBe("bytes=100-");
+      return new Response(bytes, {
+        status: 206,
+        headers: {
+          "Content-Type": upstreamType,
+          "Content-Length": String(bytes.length),
+          "Content-Range": "bytes 100-110/1000",
+          "Accept-Ranges": "bytes",
+        },
+      });
     });
-  });
-  try {
-    const response = await fetch(
-      `${h.base}/api/relay/media?url=${encodeURIComponent(`${fixtureRelayUrl}/media/${blob}.mp4`)}`,
-      { headers: { Range: "bytes=100-" } },
-    );
-    expect(response.status).toBe(206);
-    expect(response.headers.get("content-type")).toBe("video/mp4");
-    expect(response.headers.get("content-range")).toBe("bytes 100-110/1000");
-    expect(response.headers.get("accept-ranges")).toBe("bytes");
-    expect(Buffer.from(await response.arrayBuffer())).toEqual(bytes);
-    expect(h.calls).toHaveLength(1);
-  } finally {
-    await h.close();
-  }
-});
-
-test("media proxy streams authenticated audio ranges and preserves seek headers", async () => {
-  const bytes = Buffer.from("audio-range");
-  const h = await harness((call) => {
-    expect(call.url).toBe(`${fixtureRelayUrl}/media/${blob}.mp3`);
-    expect(call.headers.Range).toBe("bytes=100-");
-    return new Response(bytes, {
-      status: 206,
-      headers: {
-        "Content-Type": "Audio/MPEG; charset=utf-8",
-        "Content-Length": String(bytes.length),
-        "Content-Range": "bytes 100-110/1000",
-        "Accept-Ranges": "bytes",
-      },
-    });
-  });
-  try {
-    const response = await fetch(
-      `${h.base}/api/relay/media?url=${encodeURIComponent(`${fixtureRelayUrl}/media/${blob}.mp3`)}`,
-      { headers: { Range: "bytes=100-" } },
-    );
-    expect(response.status).toBe(206);
-    expect(response.headers.get("content-type")).toBe("audio/mpeg");
-    expect(response.headers.get("content-disposition")).toBeNull();
-    expect(response.headers.get("content-range")).toBe("bytes 100-110/1000");
-    expect(response.headers.get("accept-ranges")).toBe("bytes");
-    expect(Buffer.from(await response.arrayBuffer())).toEqual(bytes);
-    expect(h.calls).toHaveLength(1);
-  } finally {
-    await h.close();
-  }
-});
+    try {
+      const response = await fetch(
+        `${h.base}/api/relay/media?url=${encodeURIComponent(`${fixtureRelayUrl}/media/${blob}.${extension}`)}`,
+        { headers: { Range: "bytes=100-" } },
+      );
+      expect(response.status).toBe(206);
+      expect(response.headers.get("content-type")).toBe(mediaType);
+      expect(response.headers.get("content-disposition")).toBeNull();
+      expect(response.headers.get("content-range")).toBe("bytes 100-110/1000");
+      expect(response.headers.get("accept-ranges")).toBe("bytes");
+      expect(Buffer.from(await response.arrayBuffer())).toEqual(bytes);
+      expect(h.calls).toHaveLength(1);
+    } finally {
+      await h.close();
+    }
+  },
+);
 
 test("media proxy rejects oversized non-range audio", async () => {
   const h = await harness(
@@ -995,34 +920,6 @@ test("media proxy rejects oversized non-range audio", async () => {
       `${h.base}/api/relay/media?url=${encodeURIComponent(`${fixtureRelayUrl}/media/${blob}.mp3`)}`,
     );
     expect(response.status).toBe(413);
-  } finally {
-    await h.close();
-  }
-});
-
-test("media proxy neutralizes non-media content types as downloads", async () => {
-  const bytes = Buffer.from("plain");
-  const h = await harness(
-    () =>
-      new Response(bytes, {
-        headers: {
-          "Content-Type": "text/plain",
-          "Content-Length": String(bytes.length),
-        },
-      }),
-  );
-  try {
-    const response = await fetch(
-      `${h.base}/api/relay/media?url=${encodeURIComponent(`${fixtureRelayUrl}/media/${blob}.txt`)}`,
-    );
-    expect(response.status).toBe(200);
-    expect(response.headers.get("content-type")).toBe(
-      "application/octet-stream",
-    );
-    expect(response.headers.get("content-disposition")).toBe("attachment");
-    expect(response.headers.get("x-content-type-options")).toBe("nosniff");
-    expect(response.headers.get("accept-ranges")).toBeNull();
-    expect(Buffer.from(await response.arrayBuffer())).toEqual(bytes);
   } finally {
     await h.close();
   }
@@ -1349,6 +1246,24 @@ test.each([
       expect(await postSplit(h, path, padded(1), at)).toEqual({
         status: 413,
         body: { error: tooLarge },
+      });
+    } finally {
+      await h.close();
+    }
+  },
+);
+
+test.each(["sign", "publish"])(
+  "%s rejects an oversized request before parsing JSON",
+  async (route) => {
+    const h = await harness(success);
+    try {
+      const oversized = Buffer.from("é".repeat(300 * 1024));
+      expect(
+        await postSplit(h, `/api/relay/${route}`, oversized, 1024),
+      ).toEqual({
+        status: 413,
+        body: { error: "Filter body too large" },
       });
     } finally {
       await h.close();
@@ -3837,6 +3752,60 @@ test("lifecycle uses dedicated shape-limited host routes, never the message writ
     expect(h.publications).toHaveLength(4);
   } finally {
     live?.dispose();
+    await h.close();
+  }
+});
+
+test("signs and publishes large artifacts within the advertised complete frame", async () => {
+  const h = await harness(success, {
+    artifactSupport: true,
+    artifactFrameBytes: 300 * 1024,
+  });
+  try {
+    await h.start();
+    const template = {
+      kind: 45010,
+      created_at: 1700000000,
+      content: "é".repeat(128 * 1024),
+      tags: [
+        ["ar", "1"],
+        ["d", "7c4f2b1e-3a9d-5e8f-9b6a-2d1c0e4f8a73"],
+        ["h", "a07a0c8a-cfef-43c3-91f7-69bf8d5e32d7"],
+        ["type", "example.doc"],
+        ["op", "create"],
+        ["title", "Fixture"],
+      ],
+    };
+    const signed = await h.post("sign", template);
+    expect(signed.status).toBe(200);
+    const event = await signed.json();
+    expect(verifyEvent(event)).toBe(true);
+    expect((await h.post("publish", event)).status).toBe(200);
+    expect(h.publications).toEqual([JSON.parse(JSON.stringify(event))]);
+
+    const aboveContent = await h.post("sign", {
+      ...template,
+      content: `${template.content}x`,
+    });
+    expect(aboveContent.status).toBe(400);
+
+    const aboveFrame = await h.post("sign", {
+      ...template,
+      content: '"'.repeat(160 * 1024),
+    });
+    expect(aboveFrame.status).toBe(400);
+    expect(await aboveFrame.json()).toMatchObject({ sent: false });
+    expect((await h.post("sign", { ...template, tags: null })).status).toBe(
+      400,
+    );
+    const message = { ...template, kind: 9, content: "é".repeat(40 * 1024) };
+    expect((await h.post("sign", message)).status).toBe(413);
+    for (const content of [`${template.content}x`, '"'.repeat(160 * 1024)]) {
+      const oversized = finalizeEvent({ ...template, content }, h.key);
+      expect((await h.post("publish", oversized)).status).toBe(400);
+    }
+    expect(h.publications).toHaveLength(1);
+  } finally {
     await h.close();
   }
 });

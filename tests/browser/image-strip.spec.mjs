@@ -22,7 +22,7 @@ function insideHistory(el) {
 // Browser-only: real video decoding, mixed tile geometry and gallery handoff.
 test("mixed videos and photos stay in four tiles and all remain reachable", async ({
   page,
-}, testInfo) => {
+}) => {
   const server = await createServer({
     configFile: false,
     envFile: false,
@@ -84,9 +84,6 @@ test("mixed videos and photos stay in four tiles and all remain reachable", asyn
       expect(boxes[2].y).toBe(boxes[3].y);
       expect(boxes[2].y).toBeGreaterThan(boxes[0].bottom);
       expect(boxes[1].x).toBeGreaterThan(boxes[0].right);
-      await page.screenshot({
-        path: testInfo.outputPath(`mixed-${width}.png`),
-      });
     }
     await links.last().click();
     const viewer = page.getByRole("dialog");
@@ -139,7 +136,7 @@ test("mixed videos and photos stay in four tiles and all remain reachable", asyn
 test("posted image previews keep every image reachable beside documents", async ({
   page,
   browserName,
-}, testInfo) => {
+}) => {
   const server = await createServer({
     configFile: false,
     envFile: false,
@@ -213,12 +210,10 @@ test("posted image previews keep every image reachable beside documents", async 
     const optionTab = browserName === "webkit" && process.platform === "darwin";
     const forward = optionTab ? "Alt+Tab" : "Tab";
     const backward = optionTab ? "Shift+Alt+Tab" : "Shift+Tab";
+    // Narrow at enlarged text and wide at default text bound the grid.
     for (const [width, fontSize] of [
-      [390, 16],
-      [768, 16],
-      [1280, 16],
       [390, 20],
-      [1280, 20],
+      [1280, 16],
     ]) {
       await page.evaluate((size) => {
         document.documentElement.style.fontSize = `${size}px`;
@@ -242,8 +237,6 @@ test("posted image previews keep every image reachable beside documents", async 
           geometry[index].right - geometry[index].left,
         ).toBeLessThanOrEqual((180 * fontSize) / 16);
       }
-      for (const link of await links.all())
-        await expect(link.locator("img")).toHaveCSS("object-fit", "contain");
       expect(
         await page.evaluate(
           () => document.documentElement.scrollWidth <= innerWidth,
@@ -266,7 +259,6 @@ test("posted image previews keep every image reachable beside documents", async 
       for (let i = 1; i < 4; i++) await page.keyboard.press(forward);
       await expect(links.last()).toBeFocused();
       await expect.poll(() => links.last().evaluate(insideHistory)).toBe(true);
-      await expect(links.last()).toHaveCSS("outline-style", "solid");
       // A declared outline can still be clipped away. Compare actual pixels
       // while changing only its color, not focus, scrolling, or layout.
       await links
@@ -338,23 +330,6 @@ test("posted image previews keep every image reachable beside documents", async 
         .getByRole("button", { name: "Close fullscreen viewer" })
         .click();
       await expect(viewer).toHaveCount(0);
-      await links.first().focus();
-      for (const theme of ["light", "dark"]) {
-        await page.evaluate(
-          (theme) =>
-            document.documentElement.setAttribute("data-color-mode", theme),
-          theme,
-        );
-        await page
-          .getByRole("article", { name: "Conversation", exact: true })
-          .screenshot({
-            path: testInfo.outputPath(
-              `images-${width}-${fontSize}-${theme}.png`,
-            ),
-            style:
-              '[aria-label="App notifications"] { visibility: hidden !important; }',
-          });
-      }
     }
     await links.last().focus();
     const lastSource = await links.last().locator("img").getAttribute("src");

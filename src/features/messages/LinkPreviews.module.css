@@ -7,7 +7,7 @@
   min-width: 0;
   max-width: 100%;
 }
-.previews:empty {
+.previews:not([data-drawn]) {
   margin-top: 0;
 }
 .previews:focus {
@@ -18,11 +18,15 @@ html[data-keyboard-navigation] .previews:focus-visible {
   outline-offset: 2px;
   border-radius: var(--radius-container);
 }
-.previews:empty:focus-visible {
+.previews:not([data-drawn]):focus-visible {
   min-height: var(--space-2);
 }
-.previews > * {
+.previews > *,
+.card > * {
   max-width: 100%;
+}
+.card {
+  display: contents;
 }
 .setup {
   display: flex;

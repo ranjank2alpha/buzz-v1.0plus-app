@@ -11,6 +11,7 @@ pub(crate) use agent::{
     relay_agent_observer, relay_agent_resolve,
 };
 use base64::{engine::general_purpose::STANDARD, Engine};
+use buzz_agent_controller::{ARTIFACT_CONTENT_BYTES, ARTIFACT_MAX_EVENT_BYTES};
 pub(crate) use huddle::{huddle_close, huddle_open, huddle_pcm, huddle_touch, Huddles};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -277,13 +278,6 @@ pub(crate) async fn git_authorization(host: &IdentityHost, url: &Url) -> Result<
     ))
 }
 
-/// The largest complete signed NIP-AR artifact the relay takes: its default
-/// 512 KiB WebSocket frame (`DEFAULT_MAX_FRAME_BYTES`) less the `["EVENT",…]`
-/// wrapper. A 131,072-byte config snapshot plus the relay's 65,536 tag bytes
-/// fits even fully escaped. Mirrors `ARTIFACT_MAX_EVENT_BYTES` in
-/// `agent-config-artifacts.ts`.
-const ARTIFACT_MAX_EVENT_BYTES: usize = 512 * 1024 - 16;
-
 /// Content of a live channel Canvas, in UTF-8 bytes. Mirrors
 /// `LIVE_CANVAS_BYTES` in `canvas-limits.ts`.
 pub(crate) const LIVE_CANVAS_BYTES: usize = 256 * 1024;
@@ -402,6 +396,10 @@ fn validate_event(community: &str, event: &EventTemplate) -> Result<()> {
         if !valid_canvas(event) {
             return Err("Malformed Canvas save".into());
         }
+    } else if event.kind == 45010 {
+        if event.content.len() > ARTIFACT_CONTENT_BYTES {
+            return Err("Relay event is too large".into());
+        }
     } else if event.kind == 28936 {
         crate::relay_policy::removable(community)?;
         // A NIP-43 leave request revokes the signer's own membership: empty
@@ -483,7 +481,7 @@ fn validate_event(community: &str, event: &EventTemplate) -> Result<()> {
         }
     } else if !matches!(
         event.kind,
-        0 | 7 | 9 | 1984 | 9000 | 9001 | 20001 | 30030 | 30177 | 30315 | 40003 | 42000 | 45010
+        0 | 7 | 9 | 1984 | 9000 | 9001 | 20001 | 30030 | 30177 | 30315 | 40003 | 42000
     ) {
         return Err("This event is not supported by the packaged relay connection".into());
     }

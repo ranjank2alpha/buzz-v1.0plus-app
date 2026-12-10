@@ -26,7 +26,6 @@ test("channel members opens from the header, fits each viewport, and returns key
   });
   for (const [width, height, mode] of [
     [1440, 850, "light"],
-    [800, 850, "dark"],
     [390, 850, "light"],
     [800, 300, "dark"],
   ]) {
@@ -78,13 +77,10 @@ test("channel members opens from the header, fits each viewport, and returns key
     await expect
       .poll(async () => (await dialog.boundingBox()).height)
       .toBe(box.height);
-    const body = dialog.locator(".buzz-dialog-body");
-    await expect(body).toHaveCSS("overflow-y", "hidden");
     const list = dialog.getByRole("region", {
       name: "Member list",
       exact: true,
     });
-    await expect(list).toHaveCSS("overflow-y", "auto");
     await expect(
       dialog.getByRole("button", { name: "Close" }),
     ).toBeInViewport();

@@ -29,10 +29,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      # Inlined cashapp/activate-hermit: its action.yml references unpinned actions/cache@v5.
-      - name: Activate Hermit
-        shell: bash
-        run: ./bin/hermit env --raw >> "$GITHUB_ENV"
+      - uses: cashapp/activate-hermit@8b06fc4d5d6244e2dda86b9fedcfd10510f03483 # v1.1.6
       - name: Install Linux dependencies
         run: |
           sudo apt-get update

@@ -2,6 +2,7 @@ import {
   useCallback,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -303,16 +304,19 @@ export function useDocBodyMatches(
       checked.set(doc.revision, known);
       return false;
     });
-    if (!candidates.length) return;
-    const publish = (error?: Result["error"]) => {
+    if (!candidates.length) {
+      if (previousChecks) setResult(previous);
+      return;
+    }
+    const remember = (error?: Result["error"]) => {
       const next = {
         workspace,
         query,
-        checked: new Map(checked),
+        checked,
         ...(error ? { error } : {}),
       };
       latest.current = next;
-      setResult(next);
+      return next;
     };
     const controller = new AbortController();
     const { signal } = controller;
@@ -329,17 +333,21 @@ export function useDocBodyMatches(
           const keys = new Set(matches.map(docKey));
           for (const doc of batch)
             checked.set(doc.revision, keys.has(docKey(doc)));
-          publish();
+          // A live update can restart the effect before the whole query settles.
+          remember();
         }
+        setResult(latest.current);
       } catch (error) {
         if (!signal.aborted)
-          publish({
-            entries,
-            message:
-              error instanceof Error
-                ? error.message
-                : "Docs could not be searched.",
-          });
+          setResult(
+            remember({
+              entries,
+              message:
+                error instanceof Error
+                  ? error.message
+                  : "Docs could not be searched.",
+            }),
+          );
       }
     }, 200);
     return () => {
@@ -353,17 +361,25 @@ export function useDocBodyMatches(
       : undefined;
   const error =
     current?.error?.entries === entries ? current.error.message : undefined;
-  const keys = new Set<string>();
-  let pending = false;
-  if (enabled)
-    for (const doc of entries) {
-      if (doc.deleted || doc.markdown !== undefined) continue;
-      const matched = current?.checked.get(doc.revision);
-      if (matched === undefined) pending = true;
-      else if (matched) keys.add(docKey(doc));
-    }
+  const { keys, revisions, pending } = useMemo(() => {
+    const keys = new Set<string>();
+    const revisions = new Set<string>();
+    let pending = false;
+    if (enabled)
+      for (const doc of entries) {
+        if (doc.deleted || doc.markdown !== undefined) continue;
+        const matched = current?.checked.get(doc.revision);
+        if (matched === undefined) pending = true;
+        else if (matched) {
+          keys.add(docKey(doc));
+          revisions.add(doc.revision);
+        }
+      }
+    return { keys, revisions, pending };
+  }, [current, enabled, entries]);
   return {
     keys,
+    revisions,
     error,
     loading: pending && !error,
     retry: () => {
@@ -384,19 +400,35 @@ export function useTrashTitles(
   const [titles, setTitles] = useState(
     () => new Map<string, string | undefined>(),
   );
+  const latest = useRef<
+    | { workspace: DocsWorkspace; titles: Map<string, string | undefined> }
+    | undefined
+  >(undefined);
+  const pending = useMemo(
+    () =>
+      enabled
+        ? entries.flatMap((doc) => {
+            const parent =
+              doc.deleted &&
+              !titles.has(doc.revision) &&
+              docTag(doc.event, "prev");
+            return parent ? [{ doc, parent }] : [];
+          })
+        : [],
+    [enabled, entries, titles],
+  );
+  const [failed, setFailed] = useState<typeof pending>();
   useEffect(() => {
-    if (!enabled) return;
-    const pending = entries.flatMap((doc) => {
-      const parent =
-        doc.deleted && !titles.has(doc.revision) && docTag(doc.event, "prev");
-      return parent ? [{ doc, parent }] : [];
-    });
     if (!pending.length) return;
     const controller = new AbortController();
     const read = async () => {
-      const next = new Map(titles);
-      for (let offset = 0; offset < pending.length; offset += DOC_BODY_PAGE) {
-        const batch = pending.slice(offset, offset + DOC_BODY_PAGE);
+      const cached = latest.current;
+      const next = new Map(
+        cached?.workspace === workspace ? cached.titles : titles,
+      );
+      const remaining = pending.filter(({ doc }) => !next.has(doc.revision));
+      for (let offset = 0; offset < remaining.length; offset += DOC_BODY_PAGE) {
+        const batch = remaining.slice(offset, offset + DOC_BODY_PAGE);
         const events = await workspace.read(
           [
             {
@@ -408,6 +440,7 @@ export function useTrashTitles(
           ],
           controller.signal,
         );
+        controller.signal.throwIfAborted();
         const byId = new Map(events.map((event) => [event.id, event]));
         for (const { doc, parent } of batch) {
           const event = byId.get(parent);
@@ -419,12 +452,16 @@ export function useTrashTitles(
               : undefined,
           );
         }
+        // Keep completed reads for restarts while publishing the titles together.
+        latest.current = { workspace, titles: next };
       }
       controller.signal.throwIfAborted();
       setTitles(next);
     };
-    void read().catch(() => {});
+    void read().catch(() => {
+      if (!controller.signal.aborted) setFailed(pending);
+    });
     return () => controller.abort();
-  }, [enabled, entries, titles, workspace]);
-  return titles;
+  }, [pending, titles, workspace]);
+  return { titles, loading: pending.length > 0 && failed !== pending };
 }

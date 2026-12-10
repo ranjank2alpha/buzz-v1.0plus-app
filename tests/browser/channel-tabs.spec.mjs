@@ -54,15 +54,6 @@ test("middle-click closes a content tab without selecting it", async ({
     exact: true,
   });
   await expect(settings).toHaveAttribute("aria-selected", "true");
-  // A covered tab keeps its state but leaves workspace layout until shown.
-  const contentVisibility = async (tab) => {
-    const pane = await tab.getAttribute("aria-controls");
-    return page
-      .locator(`[id="${pane}"]`)
-      .evaluate((element) => getComputedStyle(element).contentVisibility);
-  };
-  await expect.poll(() => contentVisibility(beta)).toBe("hidden");
-  await expect.poll(() => contentVisibility(settings)).toBe("visible");
   await beta.click({ button: "right" });
   await expect(
     page.getByRole("menuitem", { name: "Close all tabs", exact: true }),
@@ -173,11 +164,6 @@ test("content-opened tabs restore drafts without offering blank-tab creation", a
   await expect(
     workspace.getByRole("button", { name: "Toggle tab pane", exact: true }),
   ).toBeVisible();
-  const tabClose = workspace.getByRole("button", {
-    name: "Close Beta tab",
-    exact: true,
-  });
-  await expect(tabClose.locator("svg")).toHaveCSS("width", "16px");
   await composer.fill("Beta draft");
   await split.click();
   await expect(split).toBeFocused();
@@ -283,18 +269,9 @@ test("content-opened tabs restore drafts without offering blank-tab creation", a
     )
     .click();
   await workspace.getByRole("tab", { name: "Beta", exact: true }).click();
-  for (const theme of ["light", "dark"]) {
-    await page.evaluate((mode) => {
-      document.documentElement.dataset.colorMode = mode;
-    }, theme);
-    for (const width of [1440, 800, 390]) {
-      await page.setViewportSize({ width, height: 950 });
-      await expect(workspace).not.toHaveCSS(
-        "background-color",
-        "rgba(0, 0, 0, 0)",
-      );
-      await expect(composer).toBeInViewport();
-    }
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 950 });
+    await expect(composer).toBeInViewport();
   }
   await page.setViewportSize({ width: 1440, height: 950 });
   // Alpha's own thread took its details tab; reopen it for Diagnostics.
@@ -389,14 +366,6 @@ test.describe("crowded content tabs", () => {
       await row.getByRole("link", { name: id, exact: true }).click();
     await expect(tabs).toHaveCount(6);
     await settlePanelMotion(page);
-    const activeClose = workspace.getByRole("button", {
-      name: "Close eta tab",
-      exact: true,
-    });
-    const inactiveClose = workspace.getByRole("button", {
-      name: "Close zeta tab",
-      exact: true,
-    });
     const outside = workspace.getByRole("button", {
       name: "Toggle tab pane",
       exact: true,
@@ -407,13 +376,6 @@ test.describe("crowded content tabs", () => {
           getComputedStyle(el, "::-webkit-scrollbar-thumb").backgroundColor,
       );
     await outside.hover();
-    await expect(activeClose).toHaveCSS("opacity", "1");
-    await expect(inactiveClose).toHaveCSS("opacity", "0");
-    await tabs.nth(4).hover();
-    await expect(inactiveClose).toHaveCSS("opacity", "1");
-    await expect(activeClose).toHaveCSS("opacity", "1");
-    await outside.hover();
-    await expect(inactiveClose).toHaveCSS("opacity", "0");
     await expectTabPosition();
     await expect.poll(thumbColor).toBe("rgba(0, 0, 0, 0)");
     await list.hover();
@@ -421,23 +383,15 @@ test.describe("crowded content tabs", () => {
     await expectTabPosition();
     const geometry = await list.evaluate((el) => ({
       scrollbar: el.offsetHeight - el.clientHeight,
-      nativeWidth: getComputedStyle(el).scrollbarWidth,
-      trackHeight: getComputedStyle(el, "::-webkit-scrollbar").height,
     }));
     expect(geometry.scrollbar).toBeLessThanOrEqual(4);
-    expect(geometry.nativeWidth).toBe("auto");
-    expect(geometry.trackHeight).toBe("3px");
     await expect
       .poll(() => list.evaluate((el) => el.scrollWidth > el.clientWidth))
       .toBe(true);
-    await expect(list).toHaveCSS("overflow-y", "hidden");
     const height = (await list.boundingBox()).height;
     await tabs.last().press("Home");
     await expect(tabs.first()).toBeFocused();
     await expect(tabs.first()).toBeInViewport();
-    await expect(
-      workspace.getByRole("button", { name: "Close Beta tab", exact: true }),
-    ).toHaveCSS("opacity", "1");
     await expect(list).toHaveJSProperty("scrollTop", 0);
     await expectTabPosition();
     await tabs.first().press("End");

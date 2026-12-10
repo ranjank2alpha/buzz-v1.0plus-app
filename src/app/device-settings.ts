@@ -2,6 +2,7 @@ import { type Context, Service } from "@deepseek-ai/cordis";
 import { isIssuedOwner } from "../plugins/provenance";
 import { autocorrectSetting } from "../features/messages/autocorrect-preference";
 import { markdownAsTypedSetting } from "../features/messages/markdown-input-preference";
+import { emoticonSetting } from "../features/messages/emoticon-preference";
 import { detailsDisplaySetting } from "../features/messages/details-preference";
 import { followUpBehaviorSetting } from "../features/messages/follow-up-preference";
 import { rememberAgentsSetting } from "../features/messages/mention-preferences";
@@ -31,6 +32,7 @@ export const deviceSettings = (appearance: Appearance) =>
     followUpBehaviorSetting,
     autocorrectSetting,
     markdownAsTypedSetting,
+    emoticonSetting,
     rememberAgentsSetting,
     unreadFirstSetting,
   ]);

@@ -13,6 +13,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useRef,
   useMemo,
   useState,
@@ -39,7 +40,11 @@ import {
   type LocalWork,
 } from "../agents/local-activity";
 import { AgentResponsePreview } from "./AgentResponsePreview";
-import { RemoteAgentHint, RemoteWorkIcon } from "./RemoteAgentHint";
+import {
+  AgentOwnerHint,
+  RemoteAgentHint,
+  RemoteWorkIcon,
+} from "./RemoteAgentHint";
 import { remoteWorkDetail } from "../agents/execution-location";
 import { ActivityStepPreview, activityStepLabel } from "./ActivityStepPreview";
 import { AgentActivityRow } from "../agents/AgentActivityRow";
@@ -47,7 +52,7 @@ import { NavigationCard } from "../../shared/design-system/ui/NavigationItem";
 import { OctagonIcon } from "../../shared/design-system/icons";
 import { Button } from "../../shared/design-system/ui/Button";
 import { AgentsContext, useAgentsSnapshot } from "../agents/react";
-import { conversationWorkStops } from "../agents/work-stop";
+import { conversationWorkStops, type WorkStop } from "../agents/work-stop";
 import { useWorkStops } from "../agents/use-work-stops";
 import activityStyles from "../agents/ActivityRows.module.css";
 import {
@@ -58,6 +63,7 @@ import {
 import type { RelaySession } from "../relay/session";
 import type { ComposerSession } from "./composer-session";
 import type { MessageLinkOrigin } from "./MessageRow";
+import { useComposerScope } from "./composer-overlay";
 import styles from "./TypingIndicator.module.css";
 import { avatarMedia } from "../../shared/avatar-source";
 
@@ -357,6 +363,7 @@ export const TypingIndicator = memo(function TypingIndicator({
     | ((target: string, origin?: MessageLinkOrigin) => boolean)
     | undefined;
 }) {
+  const view = useComposerScope();
   const named = useNamedLatestMessage(
     session,
     channelId,
@@ -533,6 +540,26 @@ export const TypingIndicator = memo(function TypingIndicator({
   const directTarget = firstAgent
     ? profileActivityViewTarget(firstAgent)
     : undefined;
+  // The agent's Activity, opened on this work's transcript.
+  const activityRequest = (
+    pubkey: string,
+    work?: LocalWork,
+    workRoot?: string,
+  ): Parameters<NavigateActivity> | undefined => {
+    const target = profileActivityViewTarget(pubkey);
+    if (!target || !openActivity || !canOpenActivity?.(target)) return;
+    return [
+      target,
+      work?.physicalThreadRootId
+        ? { rootId: work.threadRootId }
+        : workRoot
+          ? { rootId: workRoot }
+          : activityOrigin(pubkey),
+      work?.physicalThreadRootId
+        ? { channelId, rootId: work.threadRootId }
+        : undefined,
+    ];
+  };
   const agentStatus = (
     pubkey: string,
     navigate: NavigateActivity,
@@ -549,8 +576,7 @@ export const TypingIndicator = memo(function TypingIndicator({
         ).get(pubkey)
       : details.get(pubkey);
     if (!detail) return null;
-    const target = profileActivityViewTarget(pubkey);
-    const canOpen = !!target && !!openActivity && !!canOpenActivity?.(target);
+    const request = activityRequest(pubkey, work, workRoot);
     const knownRoots = detail.roots.filter(
       (value) => typeof value === "string",
     );
@@ -576,7 +602,7 @@ export const TypingIndicator = memo(function TypingIndicator({
           : "Only typing updates are reaching this app.";
     const scope = scopeLabel(pubkey, workRoot);
     // The row is the way into an agent's transcript for this work.
-    if (canOpen && target)
+    if (request)
       return (
         <AgentActivityRow
           name={name(pubkey)}
@@ -584,19 +610,7 @@ export const TypingIndicator = memo(function TypingIndicator({
           status={status}
           scope={scope}
           openLabel={`View ${name(pubkey)} activity`}
-          onOpen={() =>
-            navigate(
-              target,
-              work?.physicalThreadRootId
-                ? { rootId: work.threadRootId }
-                : workRoot
-                  ? { rootId: workRoot }
-                  : activityOrigin(pubkey),
-              work?.physicalThreadRootId
-                ? { channelId, rootId: work.threadRootId }
-                : undefined,
-            )
-          }
+          onOpen={() => navigate(...request)}
         />
       );
     return (
@@ -651,6 +665,69 @@ export const TypingIndicator = memo(function TypingIndicator({
       ? undefined
       : firstStep;
   const visibleStep = activityStepLabel(previewText);
+  const stopButton = (
+    pubkey: string,
+    control: WorkStop,
+    root: string | undefined,
+    inline = false,
+  ) => {
+    const stopping = pending.has(control.key);
+    return (
+      <Button
+        size="sm"
+        variant="plain"
+        aria-label={`Stop ${name(pubkey)}${root && !threadRootId ? ` in ${scopeLabel(pubkey, root)}` : ""}`}
+        loading={stopping}
+        onClick={() => void stop(control, name(pubkey))}
+      >
+        <OctagonIcon className={styles.stopIcon} aria-hidden="true" />
+        {stopping && !inline ? "Stopping…" : "Stop"}
+      </Button>
+    );
+  };
+  // One agent with one stoppable request needs no chooser: the bubble opens
+  // its Activity and offers Stop itself, as message activity does.
+  const singleRequests =
+    agents.length === 1 && firstAgent ? controls.get(firstAgent) : undefined;
+  // Another request still needs the chooser, so the bubble never shows one
+  // request while Stop ends another. Count threads too: a channel's Stop
+  // controls reach its threads' work even where the bubble omits it.
+  const otherWork =
+    !!firstAgent &&
+    workingRequests(activity, firstAgent, channelId, threadRootId).filter(
+      (ids) => !ids.some((id) => presentedRequests.has(`${firstAgent}\n${id}`)),
+    ).length > 1;
+  // The channel's own cue shows only top-level work; a Stop for a thread there
+  // would end work the bubble does not show, so that keeps the chooser too.
+  const shown = (request: NonNullable<typeof singleRequests>[number]) => {
+    if (threadRootId || !inFlow) return true;
+    if (!request.work) return !request.threadRootId;
+    // As the cue decides: a reply thread is a thread, marked or not.
+    return (
+      !request.work.thread &&
+      !threadRootsOf(rows).has(request.work.threadRootId)
+    );
+  };
+  const only = singleRequests?.length === 1 ? singleRequests[0] : undefined;
+  const single = only && !otherWork && shown(only) ? only : undefined;
+  const singleOpen =
+    firstAgent && single
+      ? activityRequest(firstAgent, single.work, single.threadRootId)
+      : undefined;
+  const singleStopping = !!single && pending.has(single.control.key);
+  const inline =
+    firstAgent && single && singleOpen
+      ? {
+          open: singleOpen,
+          stopping: singleStopping,
+          stop: stopButton(
+            firstAgent,
+            single.control,
+            single.threadRootId,
+            true,
+          ),
+        }
+      : undefined;
   return (
     <>
       {/* Establish the live region before the first working/typing transition. */}
@@ -676,12 +753,35 @@ export const TypingIndicator = memo(function TypingIndicator({
             <AgentResponsePreview
               stackPrevious={previousAuthor === firstAgent}
               name={name(firstAgent)}
+              pubkey={firstAgent}
+              canOpenProfile={canOpenActivity}
+              openProfile={
+                openActivity &&
+                ((target) =>
+                  openActivity(
+                    target,
+                    threadRootId || view
+                      ? {
+                          ...(threadRootId && { rootId: threadRootId }),
+                          ...(view && { view: { rootId: view.rootId } }),
+                        }
+                      : undefined,
+                  ))
+              }
               bylineHint={
-                <RemoteAgentHint
-                  session={session}
-                  viewer={session.viewer}
-                  pubkey={firstAgent}
-                />
+                <>
+                  <RemoteAgentHint
+                    session={session}
+                    viewer={session.viewer}
+                    pubkey={firstAgent}
+                  />
+                  <AgentOwnerHint
+                    session={session}
+                    viewer={session.viewer}
+                    pubkey={firstAgent}
+                    resolveName={resolveName}
+                  />
+                </>
               }
               participants={agents.map((id) => ({
                 id,
@@ -697,31 +797,38 @@ export const TypingIndicator = memo(function TypingIndicator({
               <AgentChooser
                 key={`${channelId}:${threadRootId ?? ""}`}
                 label={
-                  visibleStep ||
-                  (agents.length === 1 && firstAgent
-                    ? `Activity: ${name(firstAgent)} working`
-                    : `Activity: ${agents.length} agents working`)
+                  inline?.stopping && firstAgent
+                    ? `Activity: ${name(firstAgent)} stopping`
+                    : visibleStep ||
+                      (agents.length === 1 && firstAgent
+                        ? `Activity: ${name(firstAgent)} working`
+                        : `Activity: ${agents.length} agents working`)
                 }
+                inline={inline}
                 content={
-                  <ActivityStepPreview
-                    icon={
-                      visibleStep && (
-                        <RemoteWorkIcon
-                          session={session}
-                          viewer={session.viewer}
-                          pubkey={firstAgent}
-                          active
-                        />
-                      )
-                    }
-                    state={
-                      firstStep === "Received · waiting to start" ||
-                      firstStep === "Starting"
-                        ? "waiting"
-                        : "working"
-                    }
-                    text={previewText}
-                  />
+                  inline?.stopping ? (
+                    <ActivityStepPreview state="working" text="Stopping…" />
+                  ) : (
+                    <ActivityStepPreview
+                      icon={
+                        visibleStep && (
+                          <RemoteWorkIcon
+                            session={session}
+                            viewer={session.viewer}
+                            pubkey={firstAgent}
+                            active
+                          />
+                        )
+                      }
+                      state={
+                        firstStep === "Received · waiting to start" ||
+                        firstStep === "Starting"
+                          ? "waiting"
+                          : "working"
+                      }
+                      text={previewText}
+                    />
+                  )
                 }
                 openTarget={
                   openActivity &&
@@ -765,19 +872,7 @@ export const TypingIndicator = memo(function TypingIndicator({
                         <NavigationCard key={control.key}>
                           {agentStatus(pubkey, navigate, work, root)}
                           <span className={styles.stopAction}>
-                            <Button
-                              size="sm"
-                              variant="plain"
-                              aria-label={`Stop ${name(pubkey)}${root && !threadRootId ? ` in ${scopeLabel(pubkey, root)}` : ""}`}
-                              loading={pending.has(control.key)}
-                              onClick={() => void stop(control, name(pubkey))}
-                            >
-                              <OctagonIcon
-                                className={styles.stopIcon}
-                                aria-hidden="true"
-                              />
-                              {pending.has(control.key) ? "Stopping…" : "Stop"}
-                            </Button>
+                            {stopButton(pubkey, control, root)}
                           </span>
                         </NavigationCard>
                       ),
@@ -814,23 +909,47 @@ function AgentChooser({
   content,
   openTarget,
   directTarget,
+  inline,
   children,
 }: {
   label: string;
   content: ReactNode;
   openTarget?: ((...args: Parameters<NavigateActivity>) => boolean) | undefined;
   directTarget?: string | undefined;
+  /** One stoppable request: the bubble opens this Activity and shows Stop. */
+  inline?:
+    | {
+        open: Parameters<NavigateActivity>;
+        stop: ReactNode;
+        stopping: boolean;
+      }
+    | undefined;
   children(navigate: NavigateActivity): ReactNode;
 }) {
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
-  useActivityFocusHandoff(trigger);
+  // The bubble's controls, including an inline Stop, hand focus on together.
+  const controls = useRef<HTMLDivElement>(null);
+  useActivityFocusHandoff(controls);
   const popup = useRef<HTMLDivElement>(null);
   const keyboardPreview = useRef(false);
   const actions =
     useRef<
       NonNullable<ComponentProps<typeof PopoverRoot>["actionsRef"]>["current"]
     >(null);
+  const single = !!inline;
+  // A chooser left open when the others finish must not reopen later.
+  useLayoutEffect(() => {
+    if (single) setOpen(false);
+  }, [single]);
+  // A removed inline Stop returns its focus to the bubble.
+  const restoreFocusOnRemoval = useCallback((node: HTMLElement | null) => {
+    if (!node) return;
+    return () => {
+      if (node.contains(node.ownerDocument.activeElement))
+        trigger.current?.focus({ preventScroll: true });
+    };
+  }, []);
   useEffect(() => {
     if (!open) {
       keyboardPreview.current = false;
@@ -861,10 +980,11 @@ function AgentChooser({
     } else if (previous instanceof HTMLElement)
       previous.focus({ preventScroll: true });
   };
+  const chooserShortcut = !!directTarget && !single;
   return (
     <PopoverRoot
       modal={false}
-      open={open}
+      open={open && !single}
       onOpenChange={(nextOpen, details) => {
         // Base UI tracks compositionstart/end; also honor the native key flags
         // when composition began before this hover popup mounted.
@@ -876,49 +996,80 @@ function AgentChooser({
           details.cancel();
           return;
         }
-        setOpen(nextOpen);
+        setOpen(nextOpen && !single);
       }}
       actionsRef={actions}
     >
-      <PopoverTrigger
-        ref={trigger}
-        openOnHover="preview"
-        render={
-          <button
-            type="button"
-            data-buzz-ui=""
-            className={messageStyles.activityBubbleTrigger}
-            aria-label={label}
-            data-agent-activity-trigger=""
-            aria-keyshortcuts={directTarget ? "ArrowDown" : undefined}
-            aria-description={
-              directTarget
-                ? "Press Down Arrow for working agents and conversation actions."
-                : undefined
-            }
-            onKeyDown={(event) => {
-              if (
-                !directTarget ||
-                event.key !== "ArrowDown" ||
-                event.nativeEvent.isComposing ||
-                event.nativeEvent.keyCode === 229 ||
-                event.altKey ||
-                event.ctrlKey ||
-                event.metaKey ||
-                event.shiftKey
-              )
-                return;
-              event.preventDefault();
-              event.stopPropagation();
-              keyboardPreview.current = true;
-              setOpen(true);
-              popup.current?.focus();
-            }}
+      <div
+        ref={controls}
+        className={`${messageStyles.activityBubbleControls} ${inline ? styles.inlineControls : ""}`}
+        data-stopping={inline?.stopping || undefined}
+      >
+        <PopoverTrigger
+          ref={trigger}
+          openOnHover={!single && "preview"}
+          {...(single
+            ? {
+                "aria-haspopup": undefined,
+                "aria-expanded": undefined,
+                "aria-controls": undefined,
+              }
+            : {})}
+          onClick={(event) => {
+            if (!inline) return;
+            event.preventBaseUIHandler();
+            navigate(...inline.open);
+          }}
+          render={
+            <button
+              type="button"
+              data-buzz-ui=""
+              className={messageStyles.activityBubbleTrigger}
+              aria-label={label}
+              data-agent-activity-trigger=""
+              aria-keyshortcuts={chooserShortcut ? "ArrowDown" : undefined}
+              aria-description={
+                chooserShortcut
+                  ? "Press Down Arrow for working agents and conversation actions."
+                  : undefined
+              }
+              onKeyDown={(event) => {
+                if (
+                  !chooserShortcut ||
+                  event.key !== "ArrowDown" ||
+                  event.nativeEvent.isComposing ||
+                  event.nativeEvent.keyCode === 229 ||
+                  event.altKey ||
+                  event.ctrlKey ||
+                  event.metaKey ||
+                  event.shiftKey
+                )
+                  return;
+                event.preventDefault();
+                event.stopPropagation();
+                keyboardPreview.current = true;
+                setOpen(true);
+                popup.current?.focus();
+              }}
+            >
+              {inline ? (
+                <span className={styles.inlineContent}>{content}</span>
+              ) : (
+                content
+              )}
+            </button>
+          }
+        />
+        {inline && (
+          <span
+            ref={restoreFocusOnRemoval}
+            className={styles.inlineStop}
+            data-stopping={inline.stopping || undefined}
           >
-            {content}
-          </button>
-        }
-      />
+            {inline.stop}
+          </span>
+        )}
+      </div>
       <PopoverPopup
         ref={popup}
         initialFocus={keyboardPreview.current ? popup : undefined}

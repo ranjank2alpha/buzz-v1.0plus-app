@@ -633,14 +633,6 @@ it("header channel creation expands the saved destination without changing other
   });
 });
 
-it("reveals Solo when New chat reopens the same destination after filtering it out", async () => {
-  const f = fixture(true);
-  const user = userEvent.setup();
-  f.navigate(soloDraftTarget(scope));
-  await user.click(screen.getByRole("button", { name: "New options" }));
-  await user.click(await screen.findByRole("menuitem", { name: "New chat" }));
-});
-
 const soloFailure = vi.hoisted(() => ({ active: false }));
 vi.mock("../../bundled/channels/SoloInventory", async (original) => {
   const actual =
@@ -898,6 +890,13 @@ it("shows a region channel group with its Team row", async () => {
             label: "Open Lead",
             onActivate() {},
           }}
+          rowLead={{
+            icon: <span />,
+            text: "Lead",
+            label: "Open Lead: Source",
+            menuLabel: "Open Lead",
+            onActivate() {},
+          }}
           {...(inline ? { placement: "team-row" as const } : {})}
         >
           <input aria-label="Task draft" />
@@ -995,7 +994,12 @@ it("shows a region channel group with its Team row", async () => {
     );
 
     // Focus in the group's controls returns to the row when they leave it.
-    for (const name of ["Toggle Source tasks", "New task in Source"]) {
+    const controls = [
+      "Toggle Source tasks",
+      "New task in Source",
+      "Open Lead: Source",
+    ];
+    for (const name of controls) {
       screen.getByRole("button", { name }).focus();
       await act(() => move?.());
       await waitFor(() => expect(row()).toHaveFocus());
@@ -1027,13 +1031,171 @@ it("shows a region channel group with its Team row", async () => {
     const section = row()?.closest("[data-sidebar-section]");
     const heading = section?.querySelector("summary");
     expect(heading).toBeInstanceOf(HTMLElement);
-    for (const name of ["Toggle Source tasks", "New task in Source"]) {
+    for (const name of controls) {
       screen.getByRole("button", { name }).focus();
       await act(() => hide(true));
       await waitFor(() => expect(heading).toHaveFocus());
       await act(() => hide(false));
       expect(group()).toContainElement(row() as HTMLElement);
     }
+  } finally {
+    view.unmount();
+    await h.dispose();
+  }
+});
+
+it("shows a channel group's Lead as a chip after its Team row's name", async () => {
+  const h = createSoloRegionFixture(viewer);
+  h.roster(
+    [
+      ...h.session.channels.list().channels,
+      {
+        id: "source",
+        name: "Source",
+        channelType: "stream",
+        members: [viewer],
+      },
+    ],
+    "ready",
+  );
+  const openLead = vi.fn();
+  type LeadState = "none" | "rest" | "open" | "renamed";
+  let setLead: ((lead: LeadState) => void) | undefined;
+  let setPlacement: ((inline: boolean) => void) | undefined;
+  function Body({ ui }: SoloRegionProps) {
+    const [lead, changeLead] = useState<LeadState>("rest");
+    const [inline, setInline] = useState(true);
+    setLead = changeLead;
+    setPlacement = setInline;
+    const Group = ui.ChannelGroup;
+    if (!Group) return null;
+    return (
+      <>
+        {lead === "none" && (
+          // A destination that takes focus as the chip goes away.
+          <input aria-label="Lead composer" ref={(node) => node?.focus()} />
+        )}
+        <Group
+          channelId="source"
+          onSelect={() => {}}
+          expanded={false}
+          controls="source-tasks"
+          disclosureLabel="Toggle Source tasks"
+          onToggle={() => {}}
+          rowLead={
+            lead === "none"
+              ? undefined
+              : lead === "renamed"
+                ? {
+                    icon: <span data-testid="lead-avatar" />,
+                    text: "Captain",
+                    label: "Open Captain: Source",
+                    menuLabel: "Ask the Captain",
+                    onActivate: openLead,
+                  }
+                : {
+                    icon: <span data-testid="lead-avatar" />,
+                    text: "Lead",
+                    label: "Open Lead: Source Lead",
+                    menuLabel: "Open Lead",
+                    selected: lead === "open",
+                    onActivate: openLead,
+                  }
+          }
+          {...(inline ? { placement: "team-row" as const } : {})}
+        >
+          Source tasks
+        </Group>
+      </>
+    );
+  }
+  const source = await h.register({ title: "Nexus", component: Body });
+  expect(source.handle.teamRowLeadChips).toBe(true);
+  const view = render(
+    <ToastProvider>
+      <PrimarySidebar
+        relay={h.relay}
+        navigator={h.navigator}
+        target={conversationTarget(h.scope, "chat")}
+      >
+        {null}
+      </PrimarySidebar>
+    </ToastProvider>,
+  );
+  const user = userEvent.setup();
+  const chip = () =>
+    screen.queryByRole("button", { name: "Open Lead: Source Lead" });
+  const row = () =>
+    view.container.querySelector<HTMLElement>(
+      'button[data-channel-id="source"]',
+    );
+  try {
+    await waitFor(() => expect(chip()).toBeInTheDocument(), {
+      timeout: SIDEBAR_REVEAL_BUDGET_MS * 2,
+    });
+    // A collapsed group keeps its chip: a sibling of the row's own button.
+    expect(chip()).toHaveTextContent("Lead");
+    expect(chip()).toContainElement(screen.getByTestId("lead-avatar"));
+    expect(row()?.contains(chip())).toBe(false);
+    expect(row()?.closest("[data-channel-sidebar-row]")).toContainElement(
+      chip(),
+    );
+    expect(chip()).not.toHaveAttribute("aria-current");
+    row()?.focus();
+    await user.tab();
+    expect(chip()).toHaveFocus();
+    await user.click(chip() as HTMLElement);
+    expect(openLead).toHaveBeenCalledOnce();
+    await act(() => setLead?.("open"));
+    expect(chip()).toHaveAttribute("aria-current", "page");
+
+    // The row's Actions menu opens the Lead too.
+    await user.click(
+      screen.getByRole("button", { name: "Actions for Source" }),
+    );
+    await user.click(
+      await screen.findByRole("menuitem", { name: "Open Lead" }),
+    );
+    expect(openLead).toHaveBeenCalledTimes(2);
+
+    // The chip and its menu item use the plugin's wording.
+    await act(() => setLead?.("renamed"));
+    const renamed = screen.getByRole("button", {
+      name: "Open Captain: Source",
+    });
+    expect(renamed).toHaveTextContent("Captain");
+    expect(renamed).not.toHaveTextContent("Lead");
+    await user.click(
+      screen.getByRole("button", { name: "Actions for Source" }),
+    );
+    await user.click(
+      await screen.findByRole("menuitem", { name: "Ask the Captain" }),
+    );
+    expect(openLead).toHaveBeenCalledTimes(3);
+
+    // Without a Lead the row draws neither, and keeps the channel's own name.
+    // Focus that moved on with the chip stays where it went.
+    screen.getByRole("button", { name: "Open Captain: Source" }).focus();
+    await act(() => setLead?.("none"));
+    expect(chip()).toBeNull();
+    expect(
+      screen.getByRole("textbox", { name: "Lead composer" }),
+    ).toHaveFocus();
+    expect(row()).toHaveAccessibleName("Source");
+    await user.click(
+      screen.getByRole("button", { name: "Actions for Source" }),
+    );
+    await screen.findByRole("menu");
+    expect(
+      screen.queryByRole("menuitem", { name: "Open Lead" }),
+    ).not.toBeInTheDocument();
+    await user.keyboard("{Escape}");
+
+    // Region placement ignores the Lead chip.
+    await act(() => setLead?.("rest"));
+    expect(chip()).toBeInTheDocument();
+    await act(() => setPlacement?.(false));
+    expect(chip()).toBeNull();
   } finally {
     view.unmount();
     await h.dispose();

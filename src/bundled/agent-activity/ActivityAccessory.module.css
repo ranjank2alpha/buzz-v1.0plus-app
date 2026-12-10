@@ -83,9 +83,18 @@
   padding: var(--space-1);
 }
 
+/* Dots alone are narrower than Stop: keep room for the inset, the dots and the
+   Stop slot, so the dots stay visible and open Activity beside Stop. */
 .overlayControls:has(> .inlineStop) {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
+  min-width: calc(
+    var(--space-4) +
+    var(--space-5) +
+    var(--space-2) +
+    var(--space-16) +
+    var(--space-8)
+  );
 }
 .overlayControls > * {
   grid-area: 1 / 1;

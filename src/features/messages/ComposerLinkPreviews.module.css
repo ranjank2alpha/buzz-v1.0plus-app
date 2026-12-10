@@ -8,9 +8,10 @@
   margin-inline: calc(-1 * var(--space-1));
   padding: var(--space-1);
 }
-.previews:empty {
+.previews:not([data-drawn]) {
   padding: 0;
 }
-.previews > * {
+.previews > *,
+.previews > [data-link-preview-card] > * {
   flex-shrink: 0;
 }

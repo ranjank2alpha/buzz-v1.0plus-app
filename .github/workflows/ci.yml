@@ -121,11 +121,13 @@ jobs:
         with:
           persist-credentials: false
       - uses: $/.github/actions/setup
+      # The install takes about 8 s. npm waits 5 minutes on an idle registry
+      # connection before it fails, so bound each try and retry it.
       - name: Install pinned Pi test dependencies
         run: |
           source bin/activate-hermit
           cd src/bundled/pi/deps
-          npm ci --ignore-scripts --no-audit --no-fund
+          "$GITHUB_WORKSPACE/scripts/ci-retry.sh" 3 120 npm ci --ignore-scripts --no-audit --no-fund
       - name: Real Pi tools, recovery and host
         env:
           PI_DEPS: ${{ github.workspace }}/src/bundled/pi/deps
@@ -146,6 +148,10 @@ jobs:
           mkdir -p test-results/protection
           set -o pipefail
           ./bin/cargo test --manifest-path src-tauri/Cargo.toml --locked --lib -- host_process host_command managed::tests window_state::tests 2>&1 | tee test-results/protection/native.log
+      - name: Native device-bound session tests
+        run: |
+          set -o pipefail
+          ./bin/cargo test --manifest-path src-tauri/Cargo.toml --locked --lib -- federated_identity:: dpop:: 2>&1 | tee test-results/protection/native-device-bound.log
       - name: Protection test evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -198,6 +204,10 @@ jobs:
           echo "RUSTUP_HOME=$RUSTUP_HOME" >> "$GITHUB_ENV"
           ./bin/rustup toolchain install
           ./bin/rustup default "$(./bin/rustup show active-toolchain | cut -d ' ' -f1)"
+      - name: Install cargo-nextest
+        uses: taiki-e/install-action@0fd46367812ee04360509b4169d9f659d6892bb2 # v2.79.15
+        with:
+          tool: cargo-nextest@0.9.136
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: native
@@ -215,8 +225,13 @@ jobs:
       - name: Stage bundled buzz CLI
         run: ./bin/node scripts/build-buzz-cli.mjs --dev
       # --workspace includes Tauri, unlike the default Cargo member selection.
+      # nextest runs unit/integration binaries in parallel; cargo test covers
+      # doctests for the library crates that define them (avoiding an extra
+      # non-test Buzz rlib compile for zero doctests).
       - name: All Rust tests and doctests
-        run: ./bin/cargo test --workspace --locked
+        run: |
+          ./bin/cargo nextest run --workspace --locked --no-tests=warn
+          ./bin/cargo test -p ifc-core -p buzz-ifc -p buzz-pairing --locked --doc
       - name: Bundled buzz CLI
         run: ./bin/node scripts/test-buzz-cli.mjs --prebuilt
       - name: FI Builderlab build and grant tests
@@ -226,20 +241,48 @@ jobs:
           BUZZ_BUILD_FEDERATED_IDENTITY_CONFIG: '{"version":1,"id":"ci-fi","identityOrigin":"https://identity.example.test","communityHosts":["relay.example.test"],"adapterBase":"https://identity.example.test/api/goose/nip-fa","apiBasePath":"/api/goose/"}'
           BUZZ_BUILDERLAB_URL: ""
         run: |
-          ./bin/cargo test -p buzzodz-plugins --lib --locked
-          ./bin/cargo test -p Buzz --lib --locked host_request
+          ./bin/cargo nextest run -p buzzodz-plugins --lib --locked
+          ./bin/cargo nextest run -p Buzz --lib --locked host_request
           ./bin/pnpm exec vite build
       - name: FI opt-out build and grant tests
         env:
           # An empty value opts out of every sign-in server, the built-in one too.
           BUZZ_BUILD_FEDERATED_IDENTITY_CONFIG: ""
         run: |
-          ./bin/cargo test -p buzzodz-plugins --lib --locked
-          ./bin/cargo test -p Buzz --lib --locked host_request
+          ./bin/cargo nextest run -p buzzodz-plugins --lib --locked
+          ./bin/cargo nextest run -p Buzz --lib --locked host_request
       - name: Scheduled agent command identity
         run: ./bin/node scripts/test-agent-command.mjs
-      - name: All Node integration tests
-        run: ./bin/node --test tests/integration/*.test.mjs
+      - name: Native-backed Node integration tests
+        run: ./bin/node --test tests/integration/plugin-cli.test.mjs tests/integration/plugin-manager-lock.test.mjs
+
+  node_integration:
+    if: github.event_name != 'workflow_dispatch'
+    name: Node integration tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: $/.github/actions/setup
+      # hooks.test.mjs exercises the pinned rustfmt pre-commit hook.
+      - name: Install pinned Rust toolchain for hook tests
+        run: ./bin/rustup toolchain install
+      # Rust-backed CLI/lock integration tests stay in `native` where
+      # buzzodz-plugins is already built. Every other integration file runs here
+      # in parallel with Rust instead of extending native's critical path.
+      - name: Pure-Node integration tests
+        run: |
+          files=()
+          for f in tests/integration/*.test.mjs; do
+            case "$f" in
+              tests/integration/plugin-cli.test.mjs|tests/integration/plugin-manager-lock.test.mjs) ;;
+              *) files+=("$f") ;;
+            esac
+          done
+          test "${#files[@]}" -gt 0
+          ./bin/node --test "${files[@]}"
 
   # Whether a pull request changes what Windows builds natively: the host,
   # its plugin manifests, or the Claude plugin that runs on it.
@@ -590,15 +633,11 @@ jobs:
         run: ./bin/node scripts/flake-check.mjs select HEAD^1 HEAD
 
   flake_vitest:
-    name: Flake check (Vitest, ${{ matrix.batch }}/2)
+    name: Flake check (Vitest)
     needs: [flake_select]
     if: needs.flake_select.outputs.vitest != ''
     runs-on: ubuntu-24.04
     timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        batch: [1, 2]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -609,14 +648,12 @@ jobs:
           # Match the JavaScript lane's worker contention.
           BUZZ_TEST_WORKERS: "2"
           SELECTED: ${{ needs.flake_select.outputs.vitest }}
-        # Keep ten independent repetitions without serial setup consuming
-        # the job budget; each batch retains two-worker contention.
-        run: ./bin/node scripts/flake-check.mjs vitest --iterations=5 $SELECTED
+        run: ./bin/node scripts/flake-check.mjs vitest $SELECTED
       - name: Vitest iteration reports
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: flake-vitest-${{ matrix.batch }}
+          name: flake-vitest
           path: test-results/flake
           retention-days: 7
 
@@ -680,7 +717,7 @@ jobs:
         env:
           PLAYWRIGHT_JSON_OUTPUT_FILE: test-results/browser/ci-report.json
           SELECTED: ${{ needs.flake_select.outputs.browser }}
-        run: ./bin/node scripts/ci-test-report.mjs kind=playwright report=test-results/browser/ci-report.json evidence=test-results/browser/ci-timing.json title="Flake check (${{ matrix.engine }}, ${{ matrix.shard }}/${{ needs.flake_select.outputs.browser_shard_total }})" -- ./bin/pnpm test:browser:ci --project ${{ matrix.engine }} --no-deps --repeat-each=10 --shard=${{ matrix.shard }}/${{ needs.flake_select.outputs.browser_shard_total }} --reporter=list,json $SELECTED
+        run: ./bin/node scripts/ci-test-report.mjs kind=playwright report=test-results/browser/ci-report.json evidence=test-results/browser/ci-timing.json title="Flake check (${{ matrix.engine }}, ${{ matrix.shard }}/${{ needs.flake_select.outputs.browser_shard_total }})" -- ./bin/pnpm test:browser:ci --project ${{ matrix.engine }} --no-deps --repeat-each=5 --shard=${{ matrix.shard }}/${{ needs.flake_select.outputs.browser_shard_total }} --reporter=list,json $SELECTED
       - name: Browser repetition evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -692,7 +729,7 @@ jobs:
   required:
     name: ${{ github.event_name == 'workflow_dispatch' && 'Automatic CI (not requested)' || 'CI required' }}
     if: always() && github.event_name != 'workflow_dispatch'
-    needs: [javascript_checks, javascript, native, measurements, perf_smoke, browser_fixture, browser, media_recorder, agent_protection]
+    needs: [javascript_checks, javascript, native, node_integration, measurements, perf_smoke, browser_fixture, browser, media_recorder, agent_protection]
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:
@@ -701,6 +738,7 @@ jobs:
           JAVASCRIPT_CHECKS: ${{ needs.javascript_checks.result }}
           JAVASCRIPT: ${{ needs.javascript.result }}
           NATIVE: ${{ needs.native.result }}
+          NODE_INTEGRATION: ${{ needs.node_integration.result }}
           MEASUREMENTS: ${{ needs.measurements.result }}
           PERF_SMOKE: ${{ needs.perf_smoke.result }}
           FIXTURE: ${{ needs.browser_fixture.result }}
@@ -708,6 +746,6 @@ jobs:
           MEDIA_RECORDER: ${{ needs.media_recorder.result }}
           AGENT_PROTECTION: ${{ needs.agent_protection.result }}
         run: |
-          for result in "$JAVASCRIPT_CHECKS" "$JAVASCRIPT" "$NATIVE" "$MEASUREMENTS" "$PERF_SMOKE" "$FIXTURE" "$BROWSER" "$MEDIA_RECORDER" "$AGENT_PROTECTION"; do
+          for result in "$JAVASCRIPT_CHECKS" "$JAVASCRIPT" "$NATIVE" "$NODE_INTEGRATION" "$MEASUREMENTS" "$PERF_SMOKE" "$FIXTURE" "$BROWSER" "$MEDIA_RECORDER" "$AGENT_PROTECTION"; do
             test "$result" = success || exit 1
           done

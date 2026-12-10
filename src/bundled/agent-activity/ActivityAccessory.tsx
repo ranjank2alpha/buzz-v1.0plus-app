@@ -71,7 +71,10 @@ import styles from "./ActivityAccessory.module.css";
 import messageStyles from "../../features/messages/Messages.module.css";
 import { avatarMedia } from "../../shared/avatar-source";
 import { AgentResponsePreview } from "../../features/messages/AgentResponsePreview";
-import { RemoteAgentHint } from "../../features/messages/RemoteAgentHint";
+import {
+  AgentOwnerHint,
+  RemoteAgentHint,
+} from "../../features/messages/RemoteAgentHint";
 import { remoteWorkDetail } from "../../features/agents/execution-location";
 
 const noSubscribe = () => () => {};
@@ -368,12 +371,23 @@ function MessageWork(
     >
       <AgentResponsePreview
         name={primary.name}
+        pubkey={primary.agent}
+        canOpenProfile={props.canOpen}
+        openProfile={props.open}
         bylineHint={
-          <RemoteAgentHint
-            session={session}
-            viewer={session.viewer}
-            pubkey={primary.agent}
-          />
+          <>
+            <RemoteAgentHint
+              session={session}
+              viewer={session.viewer}
+              pubkey={primary.agent}
+            />
+            <AgentOwnerHint
+              session={session}
+              viewer={session.viewer}
+              pubkey={primary.agent}
+              resolveName={resolveName}
+            />
+          </>
         }
         participants={bubble.map((entry) => ({
           id: entry.agent,

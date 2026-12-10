@@ -209,7 +209,9 @@ export type DraftLinkPreviewProps = Omit<LinkPreviewProps, "messageId"> &
 export type LinkPreviewStatus = "checking" | "ready" | "needs-setup";
 /** A card below a message for one of its links. The lowest `order` among
  * matches draws it, so a plugin can claim its own URLs ahead of the default
- * web card; a component that renders nothing leaves the link without a card.
+ * web card; a component that renders nothing, or only hidden elements, leaves
+ * the link without a card and takes no place among the three shown before the
+ * rest fold. Draw a placeholder while loading, so a card keeps its place.
  * Links written `<url>`, in code, or naming an attachment get no card.
  *
  * With `drafts`, the card also previews the link while it is still in the
@@ -325,6 +327,10 @@ export type MessageRenderer = Readonly<{
     attachment: ChannelMessage["attachments"][number],
   ): boolean;
   component: ComponentType<TargetOpener & { message: ChannelMessage }>;
+  /** True when the component is the whole message and draws its own surface:
+   * the host leaves out the message bubble's padding and fill, as it does for
+   * a diff. The bubble returns if the component fails and the text shows. */
+  ownsSurface?: boolean;
 }>;
 /** The message menu groups a message action can join. */
 export type MessageActionGroup = "primary" | "share" | "more";
@@ -338,8 +344,21 @@ export type MessageAction = Readonly<{
    * already visible message, such as after an asynchronous check settles. */
   subscribe?: (listener: () => void) => () => void;
   /** `menu` mounts inside the menu. `toolbar` uses a host icon button.
+   * `open` takes over the tap on a message row that opens its thread, such as
+   * a one-line thread title: the host mounts the component instead of
+   * opening the thread, and keeps Reply and the reply count opening the
+   * thread. The first matching `open` action by `order`, then contribution
+   * key, wins; it shows in no menu or toolbar there. Elsewhere it shows only
+   * at `openFallback`. Hosts that support it set
+   * `conversation.messageOpenActions`; older hosts list it in the menu.
    * Without a placement, the host adds a menu entry that opens the component. */
-  placement?: "menu" | "toolbar";
+  placement?: "menu" | "toolbar" | "open";
+  /** Where an `open` action shows on rows whose tap it does not claim, such
+   * as a title shown in full in its thread, a reply, or a title row another
+   * `open` action claims. `toolbar` uses a host icon button; `menuItem` adds
+   * a menu entry that opens the component, as an action without a placement
+   * does. Without it, the action shows nowhere on those rows. */
+  openFallback?: "toolbar" | "menuItem";
   /** Where the action sits in the message menu, beside the host's items:
    * `primary`, the first and most prominent group (mark as unread), `share`
    * (reply, forward, copy) or `more` (follow thread, pin, view activity),
@@ -401,6 +420,7 @@ export type ConversationExtensions = Readonly<{
   codeBlocks?: ContributionReader<CodeBlockRenderer>;
   annotators?: ContributionReader<ComposerAnnotator>;
   sendGates?: ContributionReader<SendGate>;
+  detailsPolicies?: ContributionReader<DetailsPolicy>;
 }>;
 /** Decides whether a message a conversation composer is about to publish
  * goes out now. The host asks gates in contribution-key order, after the
@@ -422,6 +442,34 @@ export type SendGate = Readonly<{
   ): boolean | Readonly<{ refuse: string }>;
 }>;
 export type { OutgoingMessage };
+/** The kind of conversation a message shows in. */
+export type ConversationKind = "solo" | "dm" | "channel";
+/** Where a details message shows, for a `DetailsPolicy`. */
+export type DetailsPolicyContext = Readonly<{
+  /** A Solo chat, a DM or any other channel. */
+  conversationKind: ConversationKind;
+  /** Whether it is the last public message in this view, a channel's or a
+   * thread's. In a thread without replies, that is the root. It is not the
+   * latest details message. */
+  isLatest: boolean;
+}>;
+/** Opens a details message in full where it first shows, instead of its
+ * opening brief with Show more. Answer true to open it; any other answer,
+ * including a throw, leaves it to the host and to other policies, and any one
+ * policy that answers true opens it. Policies can only open: once one opens a
+ * message, it stays open as newer messages arrive, until the reader folds it,
+ * and the reader's own Show more or Show less always wins. Asked only in a
+ * conversation's timeline or thread, never elsewhere a message shows, and on
+ * renders until one opens it, so answer at once. The message is a frozen
+ * copy. */
+export type DetailsPolicy = Readonly<{
+  id: string;
+  title: string;
+  opensByDefault(
+    message: ChannelMessage,
+    context: DetailsPolicyContext,
+  ): true | undefined;
+}>;
 
 /** One document revision of the draft an annotator may mark: the projected text
  * completion providers observe, without the selection. `prose` lists its

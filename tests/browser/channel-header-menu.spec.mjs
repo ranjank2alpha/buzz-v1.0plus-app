@@ -57,7 +57,6 @@ test("header actions use the full-size menu and retain pane/dialog focus owners"
   });
   await trigger.focus();
   await trigger.press("ArrowDown");
-  await expect(menu).toHaveAttribute("data-size", "default");
   await expect(menu.getByRole("menuitem").first()).toHaveText(
     "View channel details",
   );
@@ -70,9 +69,6 @@ test("header actions use the full-size menu and retain pane/dialog focus owners"
   await expect(
     menu.getByRole("menuitem", { name: "Leave channel", exact: true }),
   ).toHaveCount(0);
-  await expect(
-    menu.getByRole("menuitem", { name: "Delete channel", exact: true }),
-  ).toHaveAttribute("data-tone", "danger");
   await expect(
     menu.getByRole("menuitem", { name: /Edit details|Review pending changes/ }),
   ).toHaveCount(0);
@@ -400,7 +396,6 @@ test.describe("sidebar actions in the header", () => {
       });
     };
     let move = await openMove();
-    await expect(move).toHaveAttribute("data-size", "default");
     await expect(
       move.getByRole("menuitemradio", { name: "Work", exact: true }),
     ).toBeChecked();

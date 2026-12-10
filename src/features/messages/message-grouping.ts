@@ -50,6 +50,14 @@ export function publicMessageNeighbor(
   return undefined;
 }
 
+/** The conversation's latest message for its working cue: the newest public
+ * message, past agent-only activity and membership notes. A note about who
+ * joined or left sits beside the work it follows; it never pushes a live
+ * bubble out of view of the conversation's end. */
+export function latestConversationMessage(rows: readonly ChannelMessage[]) {
+  return newestRow(rows, (row) => row.audience !== "agents" && !row.membership);
+}
+
 /** The newest row passing `test`, without copying every row before it. */
 export function newestRow(
   rows: readonly ChannelMessage[],

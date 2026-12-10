@@ -27,6 +27,7 @@ import {
   channelMember,
   continuedMention,
   matchingMentions,
+  withTeams,
 } from "./mention-ranking";
 import { resolveSpaceMention } from "./resolve-space-mention";
 import { SelectedMentionContext } from "../../features/messages/selected-mention-context";
@@ -318,18 +319,17 @@ export function MentionCompletion({
         ? shown.current.ids
         : [];
     const known = new Set(ids);
-    // Reserve space for teams already ready at first publication. Once shown,
-    // the budget is append-only, regardless of which source arrives next.
-    const additions = ids.length
-      ? available.filter((item) => !known.has(item.id))
-      : [
-          ...available.slice(
-            0,
-            Math.min(matching.length, MENTION_ROWS - matchingTeams.length),
-          ),
-          ...available.slice(matching.length),
-        ];
-    const next = [...ids, ...additions.map((item) => item.id)].slice(
+    // Teams ready at first publication take their ranked place among the
+    // choices within the cap, so on a bare `@` they and your own agents lead.
+    // Once shown, the budget is append-only, regardless of which source
+    // arrives next; new rows keep that order among themselves.
+    const ranked = withTeams(
+      matching,
+      matchingTeams,
+      (team) => team.name,
+      query.query,
+    ).map((row) => ("team" in row ? row.team.id : row.choice.recipient.pubkey));
+    const next = [...ids, ...ranked.filter((id) => !known.has(id))].slice(
       0,
       MENTION_ROWS,
     );

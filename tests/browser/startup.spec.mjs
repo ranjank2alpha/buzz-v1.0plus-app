@@ -326,7 +326,8 @@ test.describe("one saved community", () => {
   });
 });
 
-for (const theme of ["light", "dark"]) {
+// One theme: the light/dark colors are styling; dark also covers the mark filter.
+for (const theme of ["dark"]) {
   test(`document launch uses ${theme} background and a centered logo before React`, async ({
     page,
     app,

@@ -1068,25 +1068,27 @@ impl Default for Registry {
         }
     }
 }
-// Freeze known defaults so later releases cannot silently change a feature's state.
-fn pin_bundled_defaults(registry: &mut Registry, existing_profile: bool) -> bool {
-    let mut changed = false;
-    for manifest in bundled_manifests() {
-        registry
-            .bundled_overrides
-            .entry(manifest.id.clone())
-            .or_insert_with(|| {
-                changed = true;
-                if existing_profile && manifest.id == "buzz.bestie" {
-                    false
-                } else {
-                    enabled_by_default(&manifest.id)
-                        || (existing_profile
-                            && matches!(manifest.id.as_str(), "buzz.reminders" | "buzz.workflows"))
-                }
-            });
+/// Present once `bundledOverrides` holds only explicit choices. Kept beside
+/// `registry.json` because older releases reject unknown registry fields.
+const CHOICES_ONLY: &str = "choices-only";
+/// Earlier releases saved every bundled plugin's resolved state, so a saved
+/// value that matches the current default can't be told apart from no choice.
+/// Treat it as none. Profiles from before any state was saved keep the defaults
+/// they had then.
+fn keep_only_choices(registry: &mut Registry, existing_profile: bool) {
+    if existing_profile {
+        let legacy: BTreeMap<String, bool> =
+            serde_json::from_str(include_str!("../../../src/plugins/legacy-defaults.json"))
+                .expect("legacy plugin defaults");
+        for (id, enabled) in legacy {
+            registry.bundled_overrides.entry(id).or_insert(enabled);
+        }
     }
-    changed
+    for manifest in bundled_manifests() {
+        if registry.bundled_overrides.get(&manifest.id) == Some(&enabled_by_default(&manifest.id)) {
+            registry.bundled_overrides.remove(&manifest.id);
+        }
+    }
 }
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -1538,6 +1540,20 @@ impl Manager {
                 "Unsupported settings version; use a compatible Buzz or recover settings".into(),
             );
         }
+        let renamed = migrate_agent_flag::migrate(&mut r);
+        // Only bundled settings move. An external install keeps its artifact and ID.
+        let docs_enabled = r.bundled_overrides.remove("com.squareup.docs");
+        if let Some(enabled) = docs_enabled {
+            r.bundled_overrides
+                .entry("buzz.docs".into())
+                .or_insert(enabled);
+        }
+        let marker = self.root.join(CHOICES_ONLY);
+        let migrate = !marker.try_exists().map_err(err)?;
+        if migrate {
+            keep_only_choices(&mut r, self.existing_profile);
+        }
+        // An install's on/off is a choice, so carry it over after the cleanup.
         // These shipped as installable plugins before being bundled. The bundled copy
         // replaces the installed one; a disabled install keeps the bundled copy off.
         for id in FORMERLY_INSTALLED {
@@ -1583,21 +1599,18 @@ impl Manager {
                 valid_hash(h)?;
             }
         }
-        let renamed = migrate_agent_flag::migrate(&mut r);
-        // Only bundled settings move. An external install keeps its artifact and ID.
-        let docs_enabled = r.bundled_overrides.remove("com.squareup.docs");
-        if let Some(enabled) = docs_enabled {
-            r.bundled_overrides
-                .entry("buzz.docs".into())
-                .or_insert(enabled);
-        }
-        let pinned = pin_bundled_defaults(&mut r, self.existing_profile);
-        if renamed {
+        let saved = if renamed {
             self.save(&r)?;
-        } else if pinned || retired || docs_enabled.is_some() {
-            // Readable settings must remain usable when the default snapshot
-            // cannot be written. Later reads retry; explicit edits still fail.
-            let _ = self.save(&r);
+            true
+        } else if migrate || retired || docs_enabled.is_some() {
+            // Readable settings must remain usable when this cleanup cannot be
+            // written. Later reads retry; explicit edits still fail.
+            self.save(&r).is_ok()
+        } else {
+            false
+        };
+        if migrate && saved {
+            let _ = atomic_write(&marker, b"");
         }
         Ok(r)
     }
@@ -2123,9 +2136,8 @@ impl Manager {
                 backup.as_file().sync_all().map_err(err)?;
                 backup.keep().map_err(err)?;
             }
-            let mut defaults = Registry::default();
-            pin_bundled_defaults(&mut defaults, false);
-            self.save(&defaults)?;
+            self.save(&Registry::default())?;
+            atomic_write(&self.root.join(CHOICES_ONLY), b"")?;
         }
         self.catalog()
     }
@@ -2490,33 +2502,6 @@ mod tests {
             })
             .collect();
         assert_eq!(native, expected);
-
-        let storage = fs::read_to_string(format!("{root}/../plugins/storage.ts")).unwrap();
-        let mut browser_legacy_on: Vec<_> = storage
-            .split("(existing && (")
-            .nth(1)
-            .expect("browser legacy-On condition")
-            .split("))")
-            .next()
-            .unwrap()
-            .split('"')
-            .skip(1)
-            .step_by(2)
-            .collect();
-        browser_legacy_on.sort_unstable();
-        let mut upgraded = super::Registry::default();
-        super::pin_bundled_defaults(&mut upgraded, true);
-        let native_legacy_on: Vec<_> = upgraded
-            .bundled_overrides
-            .iter()
-            .filter_map(|(id, enabled)| {
-                (*enabled && !enabled_by_default(id)).then_some(id.as_str())
-            })
-            .collect();
-        assert_eq!(
-            native_legacy_on, browser_legacy_on,
-            "legacy-On migration set"
-        );
 
         let features =
             fs::read_to_string(format!("{root}/../app/conversation-features.ts")).unwrap();

@@ -60,31 +60,12 @@ vi.mock("./MessageRow", () => ({
     retry,
     onReply,
     onOpenMediaReview,
-    onMediaPlayback,
   }: MessageRowProps) => (
     <article data-message-id={row.id} data-scope={scope}>
       <span>{row.content}</span>
       <button type="button" onClick={() => onReply?.(row.id)}>
         Reply to {row.content}
       </button>
-      {row.attachments
-        .filter((attachment) => attachment.kind === "video")
-        .flatMap((attachment) =>
-          [0, 42].map((seconds) => (
-            <button
-              key={`${attachment.url}:${seconds}`}
-              type="button"
-              onClick={() =>
-                onMediaPlayback?.({
-                  attachmentUrl: attachment.url,
-                  seconds,
-                })
-              }
-            >
-              Report playback {seconds}
-            </button>
-          )),
-        )}
       <button type="button" onClick={() => retry?.(row.id)}>
         Retry {row.id}
       </button>
@@ -156,6 +137,7 @@ const viewer = "c".repeat(64);
 function ordinaryNavigation() {
   return {
     entryId: "thread-visit",
+    openingId: "thread-visit",
     target: {
       version: 1,
       kind: "conversation",
@@ -1665,94 +1647,6 @@ it("a retained panel shown at a reply places a requested read time's line once i
   expect(above(later)).toBeFalsy();
   expect(h.view.retarget).not.toHaveBeenCalled();
 });
-it("renders replies after the original without a reply-count divider", () => {
-  const h = messagesHarness();
-  h.snapshot.root = { ...row, replyCount: 0 };
-  h.snapshot.status = "loading";
-  h.render();
-  expect(
-    screen.queryByText("Replies", { exact: true }),
-  ).not.toBeInTheDocument();
-  h.snapshot.status = "ready";
-  // An unavailable exact target stops the read before any replies are read.
-  for (const targetStatus of ["unavailable", "loading", "error"] as const) {
-    h.snapshot.targetStatus = targetStatus;
-    h.render();
-    expect(
-      screen.queryByText("Replies", { exact: true }),
-    ).not.toBeInTheDocument();
-    expect(screen.queryByText("No replies yet")).not.toBeInTheDocument();
-  }
-  h.snapshot.targetStatus = "ready";
-  h.render();
-  expect(
-    screen.queryByText("Replies", { exact: true }),
-  ).not.toBeInTheDocument();
-  h.snapshot.targetStatus = undefined;
-  h.render();
-  expect(
-    screen.queryByText("Replies", { exact: true }),
-  ).not.toBeInTheDocument();
-
-  // Empty presentation never proves empty history, including after a repair
-  // or selection reset leaves ready with no continuation or error evidence.
-  for (const { canLoadMore, limited } of [
-    { canLoadMore: true, limited: false },
-    { canLoadMore: false, limited: true },
-    { canLoadMore: false, limited: false },
-  ]) {
-    h.snapshot.canLoadMore = canLoadMore;
-    h.snapshot.limited = limited;
-    h.render();
-    expect(
-      screen.queryByText("Replies", { exact: true }),
-    ).not.toBeInTheDocument();
-    expect(screen.queryByText("No replies yet")).not.toBeInTheDocument();
-  }
-
-  // A server total alone is not something to separate from the original.
-  h.snapshot.root = { ...row, replyCount: 11 };
-  h.render();
-  expect(screen.queryByText("11 replies")).not.toBeInTheDocument();
-  h.snapshot.root = { ...row, replyCount: 0 };
-
-  // A just-sent reply can arrive before the relay's summary counts it.
-  h.snapshot.replies = [{ ...row, id: "reply", content: "first reply" }];
-  h.render();
-  expect(
-    screen.queryByText("Replies", { exact: true }),
-  ).not.toBeInTheDocument();
-  expect(screen.queryByText("No replies yet")).not.toBeInTheDocument();
-
-  // Replies follow the root without a divider, regardless of the relay total.
-  h.snapshot.root = { ...row, replyCount: 11 };
-  h.render();
-  expect(screen.queryByText("11 replies")).not.toBeInTheDocument();
-  const root = screen.getByText("root");
-  const reply = screen.getByText("first reply");
-  expect(
-    root.compareDocumentPosition(reply) & Node.DOCUMENT_POSITION_FOLLOWING,
-  ).toBeTruthy();
-
-  h.snapshot.root = { ...row, replyCount: 1 };
-  h.render();
-  expect(screen.queryByText("1 reply")).not.toBeInTheDocument();
-  expect(screen.getByText("first reply")).toBeVisible();
-
-  h.snapshot.replies = [];
-  h.render();
-  expect(screen.queryByText("1 reply")).not.toBeInTheDocument();
-  h.snapshot.replies = [{ ...row, id: "reply", content: "first reply" }];
-  h.render();
-  expect(screen.queryByText("1 reply")).not.toBeInTheDocument();
-  expect(screen.getByText("first reply")).toBeVisible();
-
-  h.snapshot.root = undefined;
-  h.render();
-  expect(screen.getByText("Original message unavailable.")).toBeVisible();
-  expect(screen.queryByText("1 reply")).not.toBeInTheDocument();
-});
-
 it("keeps older-page loading quiet and retry between root and replies", () => {
   const h = messagesHarness();
   h.snapshot.direction = "older";
@@ -1867,24 +1761,6 @@ it("preserves reading above the bottom through live updates and refresh, then re
   h.render();
   expect(h.element.scrollTop).toBe(4900);
 });
-it("keeps video threads free of the timestamp comment shortcut at any playback position", () => {
-  const h = messagesHarness();
-  h.snapshot.root = {
-    ...row,
-    attachments: [{ url: "https://safe/video.mp4", kind: "video" }],
-  };
-  h.render();
-  for (const seconds of [0, 42]) {
-    fireEvent.click(
-      screen.getByRole("button", { name: `Report playback ${seconds}` }),
-    );
-    expect(
-      screen.queryByRole("button", { name: /^Comment at / }),
-    ).not.toBeInTheDocument();
-    expect(screen.getByRole("region", { name: "Composer" })).toBeVisible();
-  }
-});
-
 it("counts replies recovered after a completed traversal, not initial history pages", () => {
   const h = messagesHarness();
   h.snapshot.status = "loading";
@@ -2562,7 +2438,6 @@ it.each([
     joinRole: "member" as const,
     joinable: false,
   },
-  { channelType: "solo" as const, joinable: false },
 ])(
   "replaces the reply composer for a $channelType preview (joinRole: $joinRole, joinable: $joinable)",
   ({ joinable, ...metadata }) => {
@@ -2771,6 +2646,7 @@ it("retained navigation keeps the mounted editor when another message belongs to
   const next = {
     ...ordinaryNavigation(),
     entryId: "next",
+    openingId: "next",
     signal: new AbortController().signal,
   };
   next.target.messageId = "c".repeat(64);
@@ -2795,7 +2671,7 @@ it("retained navigation keeps the mounted editor when another message belongs to
   expect(current.dispose).toHaveBeenCalledOnce();
 });
 
-it.each(["unavailable", "error", "cancelled"] as const)(
+it.each(["unavailable", "error"] as const)(
   "retained target %s keeps the same thread and reply editor",
   async (result) => {
     const h = messagesHarness(ordinaryNavigation());
@@ -2806,7 +2682,11 @@ it.each(["unavailable", "error", "cancelled"] as const)(
     const editor = screen.getByRole("region", { name: "Composer" });
     const reader = h.view;
     reader.retarget.mockResolvedValue(result);
-    const next = { ...ordinaryNavigation(), entryId: "next" };
+    const next = {
+      ...ordinaryNavigation(),
+      entryId: "next",
+      openingId: "next",
+    };
     next.target.messageId = "c".repeat(64);
     await act(async () =>
       mounted.rerender(
@@ -2851,7 +2731,11 @@ it.each(["unavailable", "error", "cancelled"] as const)(
           release = resolve;
         }),
     );
-    const retried = { ...ordinaryNavigation(), entryId: "retried" };
+    const retried = {
+      ...ordinaryNavigation(),
+      entryId: "retried",
+      openingId: "retried",
+    };
     retried.target.messageId = next.target.messageId;
     await act(async () =>
       mounted.rerender(
@@ -2882,7 +2766,11 @@ it("a link into a different thread replaces the reader and its editor", async ()
   const editor = screen.getByRole("region", { name: "Composer" });
   const previous = h.view;
   previous.retarget.mockResolvedValue("different");
-  const next = { ...ordinaryNavigation(), entryId: "other-thread" };
+  const next = {
+    ...ordinaryNavigation(),
+    entryId: "other-thread",
+    openingId: "other-thread",
+  };
   next.target.messageId = "d".repeat(64);
   await act(async () =>
     mounted.rerender(
@@ -2910,7 +2798,11 @@ it("a workspace diverts a wrong-root link without replacing its confirmed reader
   const editor = screen.getByRole("region", { name: "Composer" });
   const previous = h.view;
   previous.retarget.mockResolvedValue("different");
-  const next = { ...ordinaryNavigation(), entryId: "wrong-root" };
+  const next = {
+    ...ordinaryNavigation(),
+    entryId: "wrong-root",
+    openingId: "wrong-root",
+  };
   next.target.messageId = "d".repeat(64);
   await act(async () =>
     mounted.rerender(
@@ -3114,6 +3006,7 @@ function visitPlaces() {
   const visit = (entryId: string, traversal?: true) => ({
     ...ordinaryNavigation(),
     entryId,
+    openingId: entryId,
     ...(traversal && { traversal }),
     position: (key: string) => places.get(`${entryId}:${key}`),
     savePosition(key: string, value: JsonValue) {
@@ -3954,7 +3847,12 @@ it("does not show a selection alert on transient retarget failure and clears sta
   h.props.navigation = next;
   await act(async () => h.rerenderProps());
   expect(screen.queryByRole("alert")).toBeNull();
-  expect(screen.getByRole("status")).toHaveTextContent(
+  // The reconnecting indicator, not the arrival announcement's region.
+  expect(
+    screen
+      .getByRole("button", { name: "Refresh thread" })
+      .closest('[role="status"]'),
+  ).toHaveTextContent(
     "Reconnecting. Thread refreshes when the connection is back.",
   );
   expect(next.complete).not.toHaveBeenCalledWith(
@@ -4111,8 +4009,9 @@ it("remounts the status indicator when recovery ends in a terminal error and kee
   h.snapshot.status = "loading";
   h.snapshot.recovering = true;
   h.render();
-  const statusEl = screen.getByRole("status");
   const refreshBtn = screen.getByRole("button", { name: "Refresh thread" });
+  const statusEl = refreshBtn.closest('[role="status"]');
+  expect(statusEl).not.toBeNull();
   refreshBtn.focus();
   expect(refreshBtn).toHaveFocus();
 

@@ -107,6 +107,13 @@ function LinkPreviewSetup({
   );
 }
 
+/** Whether a card's wrapper holds anything but hidden elements. */
+function draws(card: Element) {
+  return [...card.childNodes].some((node) =>
+    node instanceof HTMLElement ? !node.hidden : !!node.textContent?.trim(),
+  );
+}
+
 function shownWithin(element: HTMLElement, root: HTMLElement): boolean {
   if (element.closest("[inert], [aria-hidden='true']")) return false;
   const view = root.ownerDocument.defaultView;
@@ -148,6 +155,8 @@ export function LinkPreviews({
     registry?.snapshot ?? noSnapshot,
   );
   const [open, setOpen] = useState(false);
+  // Cards whose renderer currently draws nothing; they take no place in the fold.
+  const [blank, setBlank] = useState("");
   const live = useRef(true);
   useEffect(() => {
     live.current = true;
@@ -210,10 +219,41 @@ export function LinkPreviews({
     const status = statusOf.get(renderer) ?? "checking";
     if (status === "checking") return [];
     if (status === "needs-setup" && !sectionOf.has(renderer)) return [];
-    return [{ url, at, renderer, status }];
+    return [
+      { url, at, renderer, status, key: `${contributionKey(renderer)}:${url}` },
+    ];
   });
   const container = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const root = container.current;
+    if (!root) return;
+    const measure = () =>
+      setBlank(
+        [
+          ...root.querySelectorAll<HTMLElement>(
+            ":scope > [data-link-preview-card]",
+          ),
+        ]
+          .filter((card) => !draws(card))
+          .map((card) => card.dataset.linkPreviewCard)
+          .join("\n"),
+      );
+    measure();
+    const observer = new MutationObserver(measure);
+    observer.observe(root, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["hidden"],
+    });
+    return () => observer.disconnect();
+  });
   const focusLost = useRef(false);
+  // A card or the fold button that leaves while focused hands focus back here.
+  const [guardFocus] = useState(() => (node: HTMLElement | null) => () => {
+    if (node?.contains(node.ownerDocument.activeElement))
+      focusLost.current = true;
+  });
   useLayoutEffect(() => {
     if (!focusLost.current) return;
     focusLost.current = false;
@@ -235,8 +275,14 @@ export function LinkPreviews({
     root.focus({ preventScroll: true });
   });
   if (!registry || !matched.length) return null;
-  const shown = open ? cards : cards.slice(0, FOLD_AFTER);
+  // Blank cards stay mounted, so a card that draws again is seen at once.
+  const blanks = new Set(blank.split("\n"));
+  let room = FOLD_AFTER;
+  const shown = cards.filter(
+    ({ key }) => open || blanks.has(key) || room-- > 0,
+  );
   const hidden = cards.length - shown.length;
+  const drawn = cards.filter(({ key }) => !blanks.has(key)).length;
   return (
     // biome-ignore lint/a11y/useSemanticElements: a labelled group, not a form fieldset, is where focus lands when a setup card goes away.
     <div
@@ -248,8 +294,9 @@ export function LinkPreviews({
       aria-label="Link previews"
       tabIndex={-1}
       data-link-previews={cards.length ? "" : undefined}
+      data-drawn={drawn ? "" : undefined}
     >
-      {shown.map(({ url, at, renderer, status }) => {
+      {shown.map(({ url, at, renderer, status, key: cardKey }) => {
         const key = contributionKey(renderer);
         const section = sectionOf.get(renderer);
         if (status === "needs-setup" && settings && section) {
@@ -272,32 +319,36 @@ export function LinkPreviews({
           );
         }
         return (
-          <ContributionBoundary
-            key={`${key}:${url}`}
-            fallback={null}
-            resetIdentity={key}
+          <div
+            key={cardKey}
+            ref={guardFocus}
+            className={styles.card}
+            data-link-preview-card={cardKey}
           >
-            <LinkPreviewCard
-              url={url}
-              messageId={messageId}
-              registry={registry}
-              renderer={renderer}
-              open={() =>
-                live.current && registry.snapshot().includes(renderer)
-                  ? onOpenLink(url)
-                  : false
-              }
-              dismiss={
-                dismissLink && at !== undefined
-                  ? () => dismissLink({ url, at })
-                  : undefined
-              }
-            />
-          </ContributionBoundary>
+            <ContributionBoundary fallback={null} resetIdentity={key}>
+              <LinkPreviewCard
+                url={url}
+                messageId={messageId}
+                registry={registry}
+                renderer={renderer}
+                open={() =>
+                  live.current && registry.snapshot().includes(renderer)
+                    ? onOpenLink(url)
+                    : false
+                }
+                dismiss={
+                  dismissLink && at !== undefined
+                    ? () => dismissLink({ url, at })
+                    : undefined
+                }
+              />
+            </ContributionBoundary>
+          </div>
         );
       })}
-      {(hidden > 0 || (open && cards.length > FOLD_AFTER)) && (
+      {drawn > FOLD_AFTER && (
         <Button
+          ref={guardFocus}
           variant="ghost"
           size="sm"
           type="button"

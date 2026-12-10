@@ -493,6 +493,21 @@ it("opens a tab's conversation in its channel from the tab's menu", async () => 
       channelId: "beta",
     }),
   );
+  // A DM's menu names where it goes.
+  page.open({ channelId: "dm" });
+  await user.pointer({
+    keys: "[MouseRight]",
+    target: screen.getByRole("tab", { name: /Alice/ }),
+  });
+  await user.click(await screen.findByRole("menuitem", { name: "Open in DM" }));
+  await vi.waitFor(() =>
+    expect(page.navigation.open).toHaveBeenLastCalledWith({
+      version: 1,
+      kind: "conversation",
+      scope,
+      channelId: "dm",
+    }),
+  );
 });
 
 it("a workspace owns its main reader, intro, menu, and no initial detail", async () => {

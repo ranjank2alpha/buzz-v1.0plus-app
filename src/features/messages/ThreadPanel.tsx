@@ -51,6 +51,7 @@ import {
 import { XIcon } from "../../shared/design-system/icons/index";
 import type {
   ConversationExtensions,
+  ConversationKind,
   ConversationWorkspaceProps,
 } from "../conversation/contracts";
 import type { ChannelMessage } from "../relay/contracts";
@@ -66,6 +67,7 @@ import {
 import { useProfileGeneration, useRowProfiles } from "../relay/react";
 import { diffPreview, rowProfileIds } from "../relay/membership";
 import { plainText } from "../markdown/plain-text";
+import type { DetailsState } from "./DetailsMessage";
 import { MessageRow, type MessageLinkOrigin } from "./MessageRow";
 import { MessageContextMenus } from "./MessageActionBar";
 import {
@@ -81,8 +83,10 @@ import styles from "./Messages.module.css";
 import { Reading, readingPositioned } from "./use-reading";
 import { useTrailingSheet } from "./use-trailing-sheet";
 import { useMessageReveal } from "./use-message-reveal";
+import { useArrivalAnnouncement } from "./ArrivalAnnouncement";
 import { useMessageLinkOffer } from "./use-message-link-offer";
-import { usePendingRequest } from "./use-pending-request";
+import { glideTarget, useWheelSmoothing } from "./wheel-smoothing";
+import { useOpeningFocus, usePendingRequest } from "./use-pending-request";
 import {
   replyTarget,
   retireReplyTarget,
@@ -109,6 +113,8 @@ export type ThreadPanelProps = {
   channelId: string;
   /** Solo agents answer at top level, so a Solo thread is read-only. */
   soloConversation?: boolean | undefined;
+  /** For details policies; see MessageRow. */
+  conversationKind?: ConversationKind | undefined;
   disabled?: boolean | undefined;
   messageId: string;
   /** Display and compose only within this invocation's branch. */
@@ -155,6 +161,9 @@ export type ThreadPanelProps = {
   navigation?: PageNavigation | undefined;
   /** A projected inline visit shares proof without owning this reader's position. */
   linkNavigation?: PageNavigation | undefined;
+  /** The composer-focused opening an inline thread presents, which it does
+   * not route: its reply box takes focus in place of the revealed message. */
+  composerOpening?: PageNavigation | undefined;
   /** Omit to embed the thread: no header or Escape dismissal; the owner supplies both. */
   close?: (() => void) | undefined;
   /** The conversation this thread lives in, named as Inbox rows name it, when
@@ -594,10 +603,12 @@ function OwnedThreadPanel({
   threadRootId,
   navigation,
   linkNavigation,
+  composerOpening,
   onOpenLink,
   onOpenMediaReview,
   canOpenLink,
   soloConversation,
+  conversationKind,
   disabled,
   replyRequest,
   focusRequest,
@@ -685,6 +696,7 @@ function OwnedThreadPanel({
       intro={intro}
       trailing={trailing}
       soloConversation={soloConversation}
+      conversationKind={conversationKind}
       disabled={disabled}
       extensions={extensions}
       session={session}
@@ -694,6 +706,7 @@ function OwnedThreadPanel({
       view={view}
       navigation={navigation}
       linkNavigation={linkNavigation}
+      composerOpening={composerOpening}
       messageId={messageId}
       replyRequest={replyRequest}
       focusRequest={focusRequest}
@@ -730,10 +743,12 @@ function ThreadMessages({
   view,
   navigation,
   linkNavigation,
+  composerOpening,
   onOpenLink,
   onOpenMediaReview,
   canOpenLink,
   soloConversation,
+  conversationKind,
   disabled,
   replyRequest,
   focusRequest,
@@ -765,6 +780,7 @@ function ThreadMessages({
   selectionFailure?: SelectionFailure | undefined;
   /** Solo agents answer at top level, so a Solo thread is read-only. */
   soloConversation?: boolean | undefined;
+  conversationKind?: ConversationKind | undefined;
   disabled?: boolean | undefined;
   extensions?: ConversationExtensions | undefined;
   session: RelaySession;
@@ -789,6 +805,7 @@ function ThreadMessages({
   onSend?: ThreadPanelProps["onSend"];
   navigation?: PageNavigation | undefined;
   linkNavigation?: ThreadPanelProps["linkNavigation"];
+  composerOpening?: ThreadPanelProps["composerOpening"];
   onOpenLink(url: string, origin?: MessageLinkOrigin): boolean;
   onOpenMediaReview?: ThreadPanelProps["onOpenMediaReview"];
   canOpenLink?: ((target: string) => boolean) | undefined;
@@ -960,6 +977,11 @@ function ThreadMessages({
   const profiles = useRowProfiles(session.profiles, rows);
   const agentPubkeys = useKnownAgentPubkeys(session, profiles);
   const scroller = useRef<HTMLElement>(null);
+  // Raised by reader input and by every scroll this panel makes itself (a
+  // reveal, a send, Jump to latest, a returning visit). A mouse-wheel glide
+  // ends at any newer intent than its own notches.
+  const intent = useRef(0);
+  useWheelSmoothing(scroller, intent);
   // The trailing card scrolls in its own sheet over the replies' end; rows it
   // stops covering can be read.
   const {
@@ -1135,9 +1157,12 @@ function ThreadMessages({
   // The latest message, when it is details that drew themselves expanded.
   const autoOpened = useRef<string | undefined>(undefined);
   const latestId = useRef<string | undefined>(undefined);
+  // Only the latest message is placed: an older row that opens on its own,
+  // such as one remounting during a scroll, must not take its place.
   const openedDetails = useCallback((id: string) => {
-    autoOpened.current = id;
+    if (id === latestId.current) autoOpened.current = id;
   }, []);
+  const [detailsState] = useState(() => new Map<string, DetailsState>());
   /** Follows the end. Details that opened on their own taller than the view
    * show from their start instead, and the reader stops following there, as
    * if they had been expanded there. */
@@ -1162,6 +1187,7 @@ function ThreadMessages({
   }, []);
   // biome-ignore lint/correctness/useExhaustiveDependencies: each new target request retires the previous reveal anchor, not the reader's state.
   useLayoutEffect(() => {
+    intent.current++;
     targetAnchor.current = undefined;
   }, [messageId, navigation?.signal, revealRequest]);
   const selectedRow = useCallback(
@@ -1222,7 +1248,11 @@ function ThreadMessages({
     readingPositioned(scroller.current);
     navigation?.complete({ status: "opened" });
   }, [captureResizePosition, navigation, selectedOffset]);
+  const bumpIntent = useCallback(() => {
+    intent.current++;
+  }, []);
   const prepareTarget = useCallback(() => {
+    intent.current++;
     follow.current = false;
   }, []);
   // Each request reveals its ancestors once; a branch the reader then
@@ -1521,10 +1551,55 @@ function ThreadMessages({
   }, [revealSelected, revealRequest]);
   const revealSignal =
     inlineReveal ?? (positionedVisit ? undefined : navigation?.signal);
+  // The reply composer, and the activity lane its TypingIndicator needs.
+  const composerRoot =
+    !preview &&
+    !soloConversation &&
+    (!requireReadyRoot ||
+      (snapshot.root?.id === messageId && snapshot.targetStatus === "ready"))
+      ? snapshot.root
+      : undefined;
+  // A connection that can only read has a footer for a composer, no box.
+  const { readingOnly } = useComposerWrites(
+    session,
+    channelId,
+    soloConversation,
+  );
+  // A composer-focused opening focuses the reply box; a thread without one
+  // (preview access, Solo, an unavailable root, reading only) keeps the
+  // reveal's focus. When the reply box takes focus, the message is read out
+  // instead, unless the person already moved focus. An inline thread presents
+  // the opening without routing it, so its own reveal is the opening's.
+  const focusOpening = navigation ?? composerOpening;
+  const replyFocused =
+    focusOpening?.focus === "composer" && !!composerRoot && !readingOnly;
+  const replyTakesFocus =
+    replyFocused &&
+    (navigation
+      ? revealSignal === navigation.signal
+      : !!inlineReveal && revealSignal === inlineReveal);
+  const [announce, arrivalAnnouncement] = useArrivalAnnouncement(
+    useCallback(
+      (id: string) =>
+        (snapshot.root?.id === id
+          ? snapshot.root
+          : snapshot.replies.find((reply) => reply.id === id)
+        )?.content,
+      [snapshot.root, snapshot.replies],
+    ),
+  );
+  const announceArrival = useCallback(
+    (row: HTMLElement) => {
+      if (!focusOpening?.interrupted) announce(row);
+    },
+    [focusOpening, announce],
+  );
   const revealed = useMessageReveal({
     scroller,
+    arrived: replyTakesFocus ? announceArrival : undefined,
     focus:
       revealFocus !== false &&
+      !replyTakesFocus &&
       !(
         navigation?.target.kind === "conversation" &&
         navigation.target.panel === "members"
@@ -1542,6 +1617,8 @@ function ThreadMessages({
       snapshot.target?.id === messageId,
     complete: completeTarget,
     prepare: prepareTarget,
+    // A notch between preparing and placing must not glide off the target.
+    placed: bumpIntent,
   });
   // Leaving a visit once it was presented, by navigating on, hiding or
   // unmounting, records where the reader was. A return counts only once
@@ -1652,6 +1729,9 @@ function ThreadMessages({
     )
       history.focus({ preventScroll: true });
   }, [focusRequest]);
+  useOpeningFocus(focusOpening, replyFocused && !!active, () =>
+    setReplyFocus((value) => value + 1),
+  );
   const pendingReplyFocus = usePendingRequest(replyFocus);
   const [mediaSeek, setMediaSeek] = useState<{
     seconds: number;
@@ -1910,6 +1990,7 @@ function ThreadMessages({
         return;
       }
       restoredVisit.current = navigation.signal;
+      intent.current++;
       lineTop.current = undefined;
       const restoredId = row?.dataset.messageId;
       restoredRow.current = restoredId
@@ -2070,8 +2151,7 @@ function ThreadMessages({
     if (jumpingToLatest.current) {
       setShowJumpToLatest(false);
     } else {
-      const bottom =
-        element.scrollHeight - element.clientHeight - element.scrollTop < 80;
+      const bottom = nearBottom(element);
       setShowJumpToLatest(!bottom);
       if (bottom) setNewMessageCount(0);
     }
@@ -2224,6 +2304,7 @@ function ThreadMessages({
   const jumpToLatest = () => {
     const element = scroller.current;
     if (!element) return;
+    intent.current++;
     targetAnchor.current = undefined;
     positioned.current = true;
     follow.current = true;
@@ -2244,6 +2325,7 @@ function ThreadMessages({
     }, 1000);
   };
   const keepReadingPosition = () => {
+    intent.current++;
     jumpingToLatest.current = false;
     remounted.current = undefined;
     if (jumpTimer.current !== undefined) {
@@ -2386,7 +2468,9 @@ function ThreadMessages({
             retry={session.messages.retry}
             onExpandDetails={expandDetails}
             onAutoOpenDetails={openedDetails}
+            detailsState={detailsState}
             latest={!inside && row.id === lastMessage?.id}
+            conversationKind={conversationKind}
             {...(canSeekVideo ? { onMediaTime: handleMediaTime } : {})}
             {...(onOpenMediaReview && rootId
               ? { onOpenMediaReview: openRootMedia }
@@ -2636,23 +2720,10 @@ function ThreadMessages({
     )
       history.focus({ preventScroll: true });
   }, [session.channels, channelId]);
-  // The reply composer, and the activity lane its TypingIndicator needs.
-  const composerRoot =
-    !preview &&
-    !soloConversation &&
-    (!requireReadyRoot ||
-      (snapshot.root?.id === messageId && snapshot.targetStatus === "ready"))
-      ? snapshot.root
-      : undefined;
   // Layers over this thread wait for its reply box only while one is coming:
   // it shows, or may once the thread's read settles. A preview, a Solo
   // thread, a settled read without a root, or a connection that can only
   // read (whose composer is a footer without a box) has none.
-  const { readingOnly } = useComposerWrites(
-    session,
-    channelId,
-    soloConversation,
-  );
   const composerExpected =
     !readingOnly &&
     (!!composerRoot ||
@@ -2842,9 +2913,7 @@ function ThreadMessages({
                 previous.contentHeight !== element.scrollHeight)
             )
               return;
-            const bottom =
-              element.scrollHeight - element.clientHeight - element.scrollTop <
-              80;
+            const bottom = nearBottom(element);
             if (jumpingToLatest.current) return;
             captureResizePosition();
             if (element.scrollTop !== lineTop.current) {
@@ -2878,6 +2947,8 @@ function ThreadMessages({
           }}
           onPointerDown={keepReadingPosition}
           onKeyDown={(event) => {
+            // Every key is reader intent, including one message selection takes.
+            intent.current++;
             moveMessageSelection(event);
             if (event.defaultPrevented) return;
             if (
@@ -2927,8 +2998,10 @@ function ThreadMessages({
                     }
                     row={snapshot.root}
                     latest={rootLatest}
+                    conversationKind={conversationKind}
                     onExpandDetails={expandDetails}
                     onAutoOpenDetails={openedDetails}
+                    detailsState={detailsState}
                     representedAgents={stableActivity.agents(
                       snapshot.root.id,
                       rootPresentation.representedAgents.get(snapshot.root.id),
@@ -3200,6 +3273,7 @@ function ThreadMessages({
             onDraftSaved={onDraftSaved}
             onSend={(id) => {
               onSend?.(id);
+              intent.current++;
               restSheet();
               targetAnchor.current = undefined;
               positioned.current = true;
@@ -3223,8 +3297,15 @@ function ThreadMessages({
           />
         </MainComposer>
       )}
+      {arrivalAnnouncement}
     </MessageEditScope>
   );
+}
+/** Within the reach of bottom follow. A mouse-wheel glide is judged where it
+ * will come to rest, as its native notch would have landed in one frame. */
+function nearBottom(element: HTMLElement) {
+  const top = glideTarget(element) ?? element.scrollTop;
+  return element.scrollHeight - element.clientHeight - top < 80;
 }
 /** Holds the thread's area with the Buzz mark until its first page can show. */
 // How far a saved reading row has moved from its saved viewport offset. WebKit
