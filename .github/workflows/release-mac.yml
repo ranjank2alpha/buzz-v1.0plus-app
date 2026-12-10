@@ -1,0 +1,76 @@
+name: Release Buzz Foundation (Mac only)
+
+# Fork (k2alpha, 1.0.14-1): adds the Apple Silicon Mac build to a release that
+# already exists (e.g. one published with Windows only). Checks out the given
+# tag, so the app is exactly the released code; the tag itself is not moved.
+# tauri-action finds the existing release by tag, uploads the .dmg,
+# .app.tar.gz and .app.tar.gz.sig, and merges darwin-aarch64 into the
+# release's latest.json, keeping the platforms already there.
+#
+# Runs on K2alpha's self-hosted Apple Silicon Mac: start it with ./run.sh in
+# ~/actions-runner before dispatching, and stop it (Ctrl+C) after.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing release tag to add the Mac build to (e.g. v1.0.14-1)"
+        required: true
+        type: string
+
+jobs:
+  release-mac:
+    runs-on: [self-hosted, macOS, ARM64]
+    permissions:
+      contents: write
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag }}
+
+      - name: Add Rust target
+        shell: bash
+        run: rustup target add aarch64-apple-darwin
+
+      - name: Install Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 11.28.8
+
+      - name: Install frontend dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build sidecar binaries
+        run: |
+          node scripts/build-goose-acp.mjs
+          node scripts/build-agent-command.mjs
+          node scripts/build-buzz-cli.mjs
+        env:
+          CMAKE_POLICY_VERSION_MINIMUM: "3.5"
+
+      - name: Build and publish
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CMAKE_POLICY_VERSION_MINIMUM: "3.5"
+          # Same as release.yml: every build is pinned to K2alpha's relay.
+          BUZZ_BUILD_RELAY_POLICY: '{"pinned":"k2alpha.communities.buzz.xyz","allowlist":[]}'
+          TAURI_BUNDLER_DMG_IGNORE_CI: "true"
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          BUZZ_UPDATER_PUBLIC_KEY: "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDFBNjZEMTFCNjJFNzk1NkMKUldSc2xlZGlHOUZtR3VUTXhMcXAxeHFRSCtYeklYQjlvaFJOeDhWbkFtYkF6MTVmbm5pOTVIdHMK"
+          BUZZ_UPDATER_ENDPOINT: "https://github.com/ranjank2alpha/buzz-v1.0plus-app/releases/latest/download/latest.json"
+          BUZZ_BUILD_GOOGLE_MEET_CLIENT_ID: ${{ secrets.BUZZ_BUILD_GOOGLE_MEET_CLIENT_ID }}
+          BUZZ_BUILD_GOOGLE_MEET_CLIENT_SECRET: ${{ secrets.BUZZ_BUILD_GOOGLE_MEET_CLIENT_SECRET }}
+        with:
+          tagName: ${{ inputs.tag }}
+          releaseName: "Buzz Foundation ${{ inputs.tag }}"
+          releaseBody: "Buzz Foundation release ${{ inputs.tag }}."
+          releaseDraft: false
+          prerelease: false
+          args: --target aarch64-apple-darwin --bundles app,dmg

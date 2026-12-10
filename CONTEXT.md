@@ -14,7 +14,9 @@
 ## k2alpha Auto-Updater & Release Pipeline
 - **Distribution Model**:
   - Workflow: `.github/workflows/release.yml` triggers on version tag pushes (`v*`) and manual `workflow_dispatch`.
-  - Runner: `windows-latest` (`x86_64-pc-windows-msvc`).
+  - Runners: `windows-latest` (`x86_64-pc-windows-msvc`); the Mac job (`aarch64-apple-darwin`) runs on K2alpha's self-hosted Apple Silicon Mac (labels `[self-hosted, macOS, ARM64]`, folder `~/actions-runner`), because GitHub-hosted `macos-latest` never started for `1.0.14-1`.
+  - The self-hosted runner is not a service: start it with `./run.sh` in `~/actions-runner` before any release (tag push or dispatch) and stop it with Ctrl+C after, or the Mac job waits for a runner.
+  - `.github/workflows/release-mac.yml` (manual `workflow_dispatch`, input `tag`) adds a Mac build to an existing release: it checks out that tag, uploads the `.dmg`, `.app.tar.gz` and `.app.tar.gz.sig`, and merges `darwin-aarch64` into the release's `latest.json`, keeping `windows-x86_64`. Used for `v1.0.14-1`.
   - Bundler: `tauri-apps/tauri-action@v0` generates per-user NSIS installer (`Buzz.Foundation_<version>_x64-setup.exe`), signature (`.sig`), and updater manifest (`latest.json`).
   - Endpoint: `https://github.com/ranjank2alpha/buzz-v1.0plus-app/releases/latest/download/latest.json`.
   - Frontend Updates Service: `src/features/updates/updates.ts` checks every 60 minutes and on app launch, shows restart action in top navigation bar (`UpdateAction.tsx`) and notification toasts (`UpdateNotice.tsx`), invoking Rust command `update_restart` upon confirmation.

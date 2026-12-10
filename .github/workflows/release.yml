@@ -22,7 +22,9 @@ jobs:
           # Fork (k2alpha, 1.0.14-1): Apple Silicon Macs only. Ad-hoc signed,
           # not notarized: the first launch needs System Settings →
           # Privacy & Security → Open Anyway; updates install without it.
-          - platform: macos-latest
+          # Built on K2alpha's self-hosted Apple Silicon Mac: GitHub-hosted
+          # macos-latest never started (1.0.14-1). Start it with ./run.sh first.
+          - platform: [self-hosted, macOS, ARM64]
             target: aarch64-apple-darwin
             args: "--bundles app,dmg"
 
