@@ -26,15 +26,18 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - uses: cashapp/activate-hermit@cea9af7913204a965fd488637a8d1811bba2e616 # v1
+      # Inlined cashapp/activate-hermit: its action.yml references unpinned actions/cache@v5.
+      - name: Activate Hermit
+        shell: bash
+        run: ./bin/hermit env --raw >> "$GITHUB_ENV"
       - name: Install Linux dependencies
         run: |
           sudo apt-get update
           sudo apt-get install --no-install-recommends -y libwebkit2gtk-4.1-dev build-essential libssl-dev librsvg2-dev libayatana-appindicator3-dev
-      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: mesh-cross-node
           save-if: ${{ github.event_name == 'push' }}
@@ -48,7 +51,7 @@ jobs:
         run: scripts/ci-mesh-cross-node.sh
       - name: Evidence (includes ephemeral test identities only)
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: mesh-cross-node
           path: test-results/mesh-cross-node

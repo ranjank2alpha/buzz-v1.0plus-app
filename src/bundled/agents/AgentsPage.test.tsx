@@ -11,7 +11,10 @@ import {
 // @vitest-environment jsdom
 import "@testing-library/jest-dom/vitest";
 import closeRequest from "../../../src-tauri/src/close-request.js?raw";
-import { stubAvatarBrowserApis } from "../../features/agents/avatar-testing";
+import {
+  noAvatarSources,
+  stubAvatarBrowserApis,
+} from "../../features/agents/avatar-testing";
 stubAvatarBrowserApis();
 import {
   act,
@@ -481,6 +484,7 @@ function setup(
     removeFromBuzz: vi.fn(),
     joinable: (): readonly Agent[] => [],
     join: vi.fn(),
+    ensure: vi.fn(),
     leave: vi.fn(),
     creationRequests: () => [],
     dismissCreation: vi.fn(),
@@ -495,6 +499,8 @@ function setup(
     teamUpdateRequests: () => [],
     dismissTeamUpdate: vi.fn(),
     approveTeamUpdate: vi.fn(async () => {}),
+    registerAvatarSource: vi.fn(),
+    avatarSources: noAvatarSources.avatarSources,
     addedTabs: () =>
       linkTab
         ? [
@@ -2015,13 +2021,24 @@ it("keeps importing the rest after one fails, and clears the failure on a retry"
   ).not.toBeInTheDocument();
 });
 
-it("tells same-named agents to import apart by their keys", async () => {
+it("tells same-named agents to import apart by their last run, else their keys", async () => {
   const user = userEvent.setup();
   const { agents } = setup([]);
   agents.portable.mockResolvedValue({
     agents: [
       ...portable,
-      { source: "development", pubkey: "c".repeat(64), name: "Bea", relay: "" },
+      // Local times, so each lands on its calendar day in any time zone.
+      ...[
+        new Date(2026, 6, 20, 12),
+        new Date(2026, 6, 20, 15, 30),
+        new Date(2026, 7, 2, 12),
+      ].map((started, index) => ({
+        source: "development" as const,
+        pubkey: String(index + 3).repeat(64),
+        name: "Bea",
+        relay: "",
+        lastStarted: started.toISOString(),
+      })),
     ],
     teams: [],
     warnings: [],
@@ -2032,7 +2049,11 @@ it("tells same-named agents to import apart by their keys", async () => {
   );
   const list = await screen.findByRole("region", { name: "Agents to import" });
   expect(within(list).getByText("Buzz (Legacy)")).toBeInTheDocument();
-  expect(within(list).getAllByText(/^Buzz \(Legacy\) · npub…/)).toHaveLength(2);
+  // The two that ran the same day, and the one that never ran, keep their keys.
+  expect(within(list).getAllByText(/^Buzz \(Legacy\) · npub…/)).toHaveLength(3);
+  expect(
+    within(list).getByText("Buzz (Legacy) · Ran on Aug 2"),
+  ).toBeInTheDocument();
 });
 
 it("imports agents only as a type that runs here", async () => {
@@ -2806,8 +2827,14 @@ it("makes a team of chosen agents and lists it with its members", async () => {
     screen.getByRole("textbox", { name: "Instructions" }),
     "Ada leads.",
   );
+  const memberOrder = () =>
+    screen
+      .getAllByRole("checkbox")
+      .map((box) => box.closest("label")?.textContent);
   await user.click(screen.getByRole("checkbox", { name: "Ada" }));
   await user.click(screen.getByRole("checkbox", { name: "Cy" }));
+  // Checking moves no row.
+  expect(memberOrder()).toEqual(["Ada", "Bo", "Cy"]);
   await user.click(screen.getByRole("button", { name: "Create team" }));
 
   expect(agents.saveTeam).toHaveBeenCalledWith({
@@ -2824,6 +2851,8 @@ it("makes a team of chosen agents and lists it with its members", async () => {
 
   await user.click(card);
   const form = screen.getByRole("form", { name: "Edit Crew" });
+  // Editing lists the team's members first.
+  expect(memberOrder()).toEqual(["Ada", "Cy", "Bo"]);
   expect(form).toHaveTextContent("Only on this Mac");
   // A move that fails while the editor is open shows at once.
   agents.teamSync.mockReturnValue({ local: "failed" });

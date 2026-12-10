@@ -1,3 +1,4 @@
+import { cachedByteSize } from "./budget";
 import { channelScopeMentions, mentionScopeOf } from "../fork/mention-scope";
 import { viewerMember } from "./membership";
 import type { ProfileQueries } from "./profile-directory";
@@ -14,6 +15,7 @@ import type { RelayEvent } from "./events";
 import {
   effectiveFrontier,
   overrideActive,
+  ownValue,
   targetKey,
   type ReadTarget,
   type ReadState,
@@ -36,6 +38,7 @@ import {
   type ThreadFollows,
   type ThreadFollowStorage,
 } from "./thread-follows";
+import { freezeArray } from "../../shared/freeze-array.ts";
 
 export type UnreadSnapshot = Readonly<{
   target: ReadTarget;
@@ -330,8 +333,7 @@ const EVIDENCE_EVENTS = 4096;
 const EVIDENCE_BYTES = 8 * 1024 * 1024;
 const EVIDENCE_LOW_EVENTS = 3072;
 const EVIDENCE_LOW_BYTES = 6 * 1024 * 1024;
-const eventBytes = (event: RelayEvent) =>
-  new TextEncoder().encode(JSON.stringify(event)).byteLength;
+const eventBytes = (event: RelayEvent) => cachedByteSize(event);
 const noMentions = Object.freeze({ content: "", mentions: Object.freeze([]) });
 /** A message body as a preview shows it: a details message's brief, as the
  * chat shows it before it opens, and any other body whole. */
@@ -359,6 +361,43 @@ const order = (a: RelayEvent, b: RelayEvent) =>
   eventMs(a) - eventMs(b) || a.id.localeCompare(b.id);
 const contentKind = (event: RelayEvent) =>
   event.kind === 9 || event.kind === 40002 || event.kind === 40008;
+/** One channel's contribution to the Inbox, valid while what it was computed
+ * from holds: the index generation, the channel's type and evidence count, and
+ * the span of read floors that leave every evidence entry's side of it alone. */
+type InboxChannel = {
+  generation: number;
+  type: string | undefined;
+  count: number;
+  floorFrom: number;
+  floorBefore: number;
+  items: readonly InboxItem[];
+};
+const sameItems = (a: readonly InboxItem[], b: readonly InboxItem[]) =>
+  a.length === b.length && a.every((item, i) => item === b[i]);
+const sameOverride = (
+  a: ReadState["overrides"][string] | undefined,
+  b: ReadState["overrides"][string] | undefined,
+) =>
+  a === b ||
+  (!!a &&
+    !!b &&
+    a.set === b.set &&
+    a.clear === b.clear &&
+    a.baseline === b.baseline);
+function changedKeys<T>(
+  before: Readonly<Record<string, T>>,
+  after: Readonly<Record<string, T>>,
+  same: (a: T | undefined, b: T | undefined) => boolean,
+  into: Set<string>,
+) {
+  if (before === after) return;
+  for (const key of Object.keys(after))
+    if (!same(Object.hasOwn(before, key) ? before[key] : undefined, after[key]))
+      into.add(key);
+  for (const key of Object.keys(before))
+    if (!Object.hasOwn(after, key)) into.add(key);
+}
+
 /**
  * Live Inbox recompute window. Each recompute folds every channel (7-70 ms at
  * 100-1000 items), so a burst would otherwise cost that per message. 200 ms
@@ -429,6 +468,7 @@ export function createUnread({
   profiles,
   notify = (listener) => listener(),
   follows = memoryThreadFollows(),
+  incrementalInbox = true,
 }: {
   reads: ReturnType<typeof createReadState>;
   channels: ChannelQueries;
@@ -440,6 +480,8 @@ export function createUnread({
   profiles?: ProfileQueries;
   notify?: (listener: () => void) => void;
   follows?: ThreadFollowStorage;
+  /** Off, every Inbox projection rebuilds all channels. */
+  incrementalInbox?: boolean;
 }) {
   let closed = false,
     epoch = 0;
@@ -480,6 +522,13 @@ export function createUnread({
   // Snapshot listeners last saw: a direct inbox() read must not hide the change.
   let inboxBase: InboxSnapshot | undefined;
   let inboxLoading = false;
+  /** Each channel's last Inbox items and what they were computed from. */
+  const inboxChannels = new Map<string, InboxChannel>();
+  /** Channels whose inputs changed since the last projection, or every one. */
+  let inboxStale: Set<string> | true = true;
+  /** Counts full evidence re-indexes, which replace every channel's evidence. */
+  let indexGeneration = 0;
+  let inboxReads: { state: ReadState; local: Map<string, number> } | undefined;
   /** A repair read every batch since evidence was last emptied (cache clear,
    * overflow) or a channel entered repair scope. Until then, evidence can hold
    * only what channel windows and live traffic delivered. A later repair only
@@ -822,6 +871,7 @@ export function createUnread({
   function indexEvidence() {
     if (indexed) return;
     indexed = true;
+    indexGeneration++;
     foldedRows.clear();
     byChannel.clear();
     byId.clear();
@@ -1000,7 +1050,7 @@ export function createUnread({
     const frontier = earlier === undefined ? own : Math.max(own ?? -1, earlier);
     // Only whole-channel groups sync; message and thread unread is local.
     const forced = overrideActive(
-      state.overrides[channelId],
+      ownValue(state.overrides, channelId),
       effectiveFrontier(state, channelId),
     );
     // Channel catch-up writes the channel frontier, so replies and mentions
@@ -1246,7 +1296,7 @@ export function createUnread({
     const state = reads.state();
     const prefixRead =
       Math.max(
-        state.frontiers[channelId] ?? -1,
+        ownValue(state.frontiers, channelId) ?? -1,
         timeline(entry, dm)
           ? (state.frontiers[`activity:${channelId}`] ?? -1)
           : -1,
@@ -1337,7 +1387,7 @@ export function createUnread({
     const manual = reads.localUnread(key)
       ? "local-only"
       : overrideActive(
-            state.overrides[key],
+            ownValue(state.overrides, key),
             effectiveFrontier(state, key, target.channelId),
           )
         ? "remote"
@@ -1521,14 +1571,14 @@ export function createUnread({
     }
     return Object.freeze({
       channelId,
-      items: Object.freeze(
+      items: freezeArray(
         [...grouped.values()].sort(
           (a, b) =>
             b.createdAt - a.createdAt ||
             a.latestMessageId.localeCompare(b.latestMessageId),
         ),
       ),
-      mentions: Object.freeze(
+      mentions: freezeArray(
         mentions.sort(
           (a, b) =>
             b.createdAt - a.createdAt || a.messageId.localeCompare(b.messageId),
@@ -1610,7 +1660,7 @@ export function createUnread({
       });
     return Object.freeze({
       channelId,
-      items: Object.freeze(items),
+      items: freezeArray(items),
       ...(unread.length > items.length ? { truncated: true as const } : {}),
       ...(!sampled ||
       freshness !== "observed" ||
@@ -1627,12 +1677,14 @@ export function createUnread({
   function cutOff(channelId: string, state: ReadState) {
     const cut = capped.get(channelId);
     if (cut === undefined) return false;
-    if (Math.max(state.frontiers[channelId] ?? -1, reads.floor()) < cut)
+    if (
+      Math.max(ownValue(state.frontiers, channelId) ?? -1, reads.floor()) < cut
+    )
       return true;
     const missing = (id: string) => !byId.has(id);
     return (
       overrideActive(
-        state.overrides[channelId],
+        ownValue(state.overrides, channelId),
         effectiveFrontier(state, channelId),
       ) ||
       reads
@@ -1663,11 +1715,58 @@ export function createUnread({
     snapshots.set(key, value);
     return value;
   }
+  /** The channels a read-state key can change the Inbox rows of, or true when
+   * it cannot say. Keys name a channel, or a message or thread by id. */
+  function channelOfReadKey(key: string): string | true | undefined {
+    const colon = key.indexOf(":");
+    if (colon < 0) return key;
+    const prefix = key.slice(0, colon);
+    const rest = key.slice(colon + 1);
+    if (prefix === "activity" || prefix === "seen")
+      return rest.startsWith("msg:")
+        ? byId.get(rest.slice(4))?.channelId
+        : rest;
+    if (prefix === "msg") return byId.get(rest)?.channelId;
+    if (prefix === "thread" || prefix === "thread-activity")
+      return byId.get(rest)?.channelId ?? true;
+    return true;
+  }
+  /** Channels whose read inputs differ from the last projection's. Every
+   * save replaces the state object, so an unchanged one means no change. */
+  function readChanges(state: ReadState): ReadonlySet<string> | true {
+    const last = inboxReads;
+    if (last?.state === state) return new Set();
+    const local = new Map(
+      reads.localUnreadKeys().map((key) => [key, reads.localUnread(key) ?? 0]),
+    );
+    inboxReads = { state, local };
+    if (!last) return true;
+    const keys = new Set<string>();
+    changedKeys(last.state.frontiers, state.frontiers, Object.is, keys);
+    changedKeys(last.state.overrides, state.overrides, sameOverride, keys);
+    for (const [key, revision] of local)
+      if (last.local.get(key) !== revision) keys.add(key);
+    for (const key of last.local.keys()) if (!local.has(key)) keys.add(key);
+    const changed = new Set<string>();
+    for (const key of keys) {
+      const channelId = channelOfReadKey(key);
+      if (channelId === true) return true;
+      if (channelId !== undefined) changed.add(channelId);
+    }
+    return changed;
+  }
   function inbox(): InboxSnapshot {
     if (inboxSnapshot && !inboxDirty) return inboxSnapshot;
     inboxDirty = false;
     indexEvidence();
     const state = reads.state();
+    const stale = inboxStale;
+    inboxStale = new Set();
+    const readStale = readChanges(state);
+    const rebuildAll =
+      !incrementalInbox || stale === true || readStale === true;
+    const floor = reads.floor();
+    const visited = new Set<string>();
     const items: InboxItem[] = [];
     if (!closed)
       for (const channel of channels.list().channels) {
@@ -1679,9 +1778,56 @@ export function createUnread({
           !viewerMember(channel, viewer)
         )
           continue;
+        const channelEvidence = byChannel.get(channel.id);
+        if (!channelEvidence?.length) continue;
+        visited.add(channel.id);
+        const previous = inboxChannels.get(channel.id);
+        if (
+          previous &&
+          !rebuildAll &&
+          !stale.has(channel.id) &&
+          !readStale.has(channel.id) &&
+          previous.generation === indexGeneration &&
+          previous.type === channel.channelType &&
+          previous.count === channelEvidence.length &&
+          previous.floorFrom <= floor &&
+          floor < previous.floorBefore
+        ) {
+          items.push(...previous.items);
+          continue;
+        }
+        const contribution: InboxItem[] = [];
+        const settle = () => {
+          let floorFrom = -Infinity,
+            floorBefore = Infinity;
+          for (const { event } of channelEvidence)
+            if (event.created_at <= floor)
+              floorFrom = Math.max(floorFrom, event.created_at);
+            else floorBefore = Math.min(floorBefore, event.created_at);
+          // Rows that did not change keep their identity, as an unchanged
+          // snapshot does for its consumers.
+          const before = new Map(
+            previous?.items.map((item) => [item.id, item]),
+          );
+          const stable = contribution.map((item) => {
+            const old = before.get(item.id);
+            return old && JSON.stringify(old) === JSON.stringify(item)
+              ? old
+              : item;
+          });
+          inboxChannels.set(channel.id, {
+            generation: indexGeneration,
+            type: channel.channelType,
+            count: channelEvidence.length,
+            floorFrom,
+            floorBefore,
+            items: stable,
+          });
+          items.push(...stable);
+        };
         const dm = channel.channelType === "dm";
         const session = channel.channelType === "solo";
-        const evidence = (byChannel.get(channel.id) ?? []).filter((entry) => {
+        const evidence = channelEvidence.filter((entry) => {
           want(entry, dm);
           return (
             entry.event.pubkey !== viewer &&
@@ -1704,33 +1850,26 @@ export function createUnread({
           group.push(entry);
           groups.set(id, group);
         }
-        if (!groups.size) continue;
+        if (!groups.size) {
+          settle();
+          continue;
+        }
         const rows = folded(channel.id);
         const rowsById = new Map(rows.map((row) => [row.id, row]));
-        const previewOfRow = (event: RelayEvent) => {
-          const row = rowsById.get(event.id);
-          return row
-            ? previewText(row)
-            : previewBody(event.content, messageAudience(event));
-        };
         // Only what a preview binds, so other changes to the message keep
         // the snapshot equal.
-        const previewMentionsOf = (id: string) => {
-          const row = rowsById.get(id);
-          if (!row) return noMentions;
-          return {
-            content: row.content,
-            // A patch shows as raw text, so it binds no one.
-            mentions: row.diff ? [] : row.mentions,
-            ...(row.mentionReferences && !row.diff
-              ? { mentionReferences: row.mentionReferences }
-              : {}),
-            ...(row.edited ? { edited: true as const } : {}),
-            ...(row.attachmentSeams
-              ? { attachmentSeams: row.attachmentSeams }
-              : {}),
-          };
-        };
+        const previewMentions = (row: ChannelMessage) => ({
+          content: row.content,
+          // A patch shows as raw text, so it binds no one.
+          mentions: row.diff ? [] : row.mentions,
+          ...(row.mentionReferences && !row.diff
+            ? { mentionReferences: row.mentionReferences }
+            : {}),
+          ...(row.edited ? { edited: true as const } : {}),
+          ...(row.attachmentSeams
+            ? { attachmentSeams: row.attachmentSeams }
+            : {}),
+        });
         // A session's top-level row shows its newest message from someone
         // else, unless that message is the root of its own thread row. This
         // mostly matches its newest evidence, but follows a relay-signed row's
@@ -1829,13 +1968,14 @@ export function createUnread({
                 },
                 messageId: lastReply.event.id,
               });
+            const shownRow = rowsById.get(shown.id);
             return Object.freeze({
               id: `${channel.id}:${id}`,
               channelId: channel.id,
               target: Object.freeze(target),
               messageId: representative.event.id,
               latestMessageId: latest.event.id,
-              messageIds: Object.freeze(entries.map((entry) => entry.event.id)),
+              messageIds: freezeArray(entries.map((entry) => entry.event.id)),
               ...(representative.rootId
                 ? { rootId: representative.rootId }
                 : {}),
@@ -1846,15 +1986,19 @@ export function createUnread({
                 : {}),
               authorId: shownSender.authorId,
               workflowOwnerId: shownSender.workflowOwnerId,
-              preview: previewOfRow(shown),
+              preview: shownRow
+                ? previewText(shownRow)
+                : previewBody(shown.content, messageAudience(shown)),
               previewMessageId: shown.id,
-              previewMentions: previewMentionsOf(shown.id),
+              previewMentions: shownRow
+                ? previewMentions(shownRow)
+                : noMentions,
               createdAt: shown.created_at,
               ...(more.length
                 ? {
                     moreUnread: Object.freeze({
                       count: more.length,
-                      senders: Object.freeze(
+                      senders: freezeArray(
                         [...moreSenders.values()]
                           .sort((a, b) => b.count - a.count)
                           .map(({ sender }) => Object.freeze(sender)),
@@ -1863,7 +2007,7 @@ export function createUnread({
                   }
                 : {}),
               mentioned: entries.some((entry) => entry.mentioned),
-              messages: Object.freeze(
+              messages: freezeArray(
                 entries.map(({ event, mentioned }) =>
                   Object.freeze({
                     id: event.id,
@@ -1880,11 +2024,15 @@ export function createUnread({
                   ({ target }) => !!reads.localUnread(targetKey(target)),
                 ) ||
                 (timeline &&
-                  entries.some(
+                  (entries.some(
                     (entry) => !!reads.localUnread(`msg:${entry.event.id}`),
-                  )),
+                  ) ||
+                    // A Solo chat marked unread as a whole: the mark that
+                    // bolds its row also makes it need you.
+                    snapshot({ kind: "channel", channelId: channel.id })
+                      .manual !== "none")),
               ...(timeline ? { timeline: true as const } : {}),
-              readThrough: Object.freeze(
+              readThrough: freezeArray(
                 readThrough.map((step) =>
                   Object.freeze({
                     ...step,
@@ -1896,7 +2044,7 @@ export function createUnread({
           };
           const item = project(entries, id === channel.id && session);
           if (item)
-            items.push(
+            contribution.push(
               Object.freeze({
                 ...item,
                 mention: project(
@@ -1905,7 +2053,10 @@ export function createUnread({
               }),
             );
         }
+        settle();
       }
+    for (const id of inboxChannels.keys())
+      if (!visited.has(id)) inboxChannels.delete(id);
     items.sort((a, b) => b.createdAt - a.createdAt || a.id.localeCompare(b.id));
     const next: InboxSnapshot = Object.freeze({
       status: error
@@ -1915,14 +2066,17 @@ export function createUnread({
           : freshness === "unknown"
             ? "idle"
             : "ready",
-      items: Object.freeze(items),
+      items: freezeArray(items),
       freshness,
       ...(error ? { error } : {}),
     });
     // Keep React's snapshot stable for irrelevant evidence and duplicate deliveries.
     if (
       !inboxSnapshot ||
-      JSON.stringify(inboxSnapshot) !== JSON.stringify(next)
+      inboxSnapshot.status !== next.status ||
+      inboxSnapshot.freshness !== next.freshness ||
+      inboxSnapshot.error !== next.error ||
+      !sameItems(inboxSnapshot.items, next.items)
     )
       inboxSnapshot = next;
     return inboxSnapshot;
@@ -1949,11 +2103,21 @@ export function createUnread({
   }
   /**
    * `deferInbox` coalesces the Inbox projection of live evidence into one
-   * recompute per window; every other publish settles it synchronously.
+   * recompute per window; every other publish settles it synchronously. The
+   * Inbox rebuilds only the channels named, or all without names, except for
+   * `readsOnly`, which leaves its channels to the read-state diff.
    */
-  function publish(channelIds?: ReadonlySet<string>, deferInbox = false) {
+  function publish(
+    channelIds?: ReadonlySet<string>,
+    deferInbox = false,
+    readsOnly = false,
+  ) {
     if (closed) return;
     inboxDirty = true;
+    // A read-state change names the Inbox channels it touches itself.
+    if (!channelIds && !readsOnly) inboxStale = true;
+    else if (channelIds && inboxStale !== true)
+      for (const id of channelIds) inboxStale.add(id);
     const defer = deferInbox && inboxListeners.size > 0;
     // A pending window compares against what listeners last saw: a direct
     // inbox() read since then may already hold the newer snapshot.
@@ -2027,7 +2191,8 @@ export function createUnread({
           .clearLocalUnread(
             key,
             [key],
-            (journal) => !closed && journal.localUnread[key] === revision,
+            (journal) =>
+              !closed && ownValue(journal.localUnread, key) === revision,
           )
           .catch(() => undefined)
           .finally(() => clearing.delete(key));
@@ -2036,8 +2201,17 @@ export function createUnread({
     for (const key of localBases.keys())
       if (!live.has(key)) localBases.delete(key);
   }
-  const stopRead = reads.subscribe(publish);
-  const stopLocal = reads.subscribe(endCoveredLocal);
+  // Sync health changes do not invalidate projections. Legacy reminders
+  // without a saved cover can use evidence that arrived since the last check.
+  let readVersion = reads.version();
+  const stopRead = reads.subscribe(() => {
+    const version = reads.version();
+    if (version !== readVersion) {
+      readVersion = version;
+      publish(undefined, false, true);
+    } else if (!localBases.size) return;
+    endCoveredLocal();
+  });
   const stopProfiles = profiles?.subscribe(() => {
     const owner = profiles.owner;
     if (
@@ -2097,6 +2271,8 @@ export function createUnread({
         events.delete(id);
     }
     indexed = false;
+    for (const id of inboxChannels.keys())
+      if (!allowed(id)) inboxChannels.delete(id);
     // Reference-only tombstones are retained only with a still-accessible target.
     bytes = [...events.values()].reduce(
       (total, event) => total + eventBytes(event),
@@ -2457,7 +2633,9 @@ export function createUnread({
           if (chosen) witness(lookup, chosen);
         }
         indexed = false;
-        publish(new Set([channelId]));
+        // A background lookup, not a user action: its batches share one
+        // Inbox recompute instead of refolding every channel per batch.
+        publish(new Set([channelId]), true);
         // Live notifications wait on pending replies; let them re-check.
         for (const listener of [...membershipListeners]) listener();
       }
@@ -3040,7 +3218,7 @@ export function createUnread({
       return Math.max(
         frontiers[`thread:${rootId}`] ?? -1,
         frontiers[`thread-activity:${rootId}`] ?? -1,
-        frontiers[channelId] ?? -1,
+        ownValue(frontiers, channelId) ?? -1,
         reads.floor(),
       );
     },
@@ -3114,7 +3292,9 @@ export function createUnread({
       // A newer manual unread cancels this lease. Inside a save, check the
       // journal being replaced: another window may have marked it since.
       const manual = (key: string, journal?: ReadJournal) =>
-        (journal ? journal.localUnread[key] : reads.localUnread(key)) ?? 0;
+        (journal
+          ? ownValue(journal.localUnread, key)
+          : reads.localUnread(key)) ?? 0;
       const valid = (journal?: ReadJournal) =>
         active &&
         !closed &&
@@ -3122,7 +3302,7 @@ export function createUnread({
         allowed(channelId) &&
         manual(channelId, journal) <= manualRevision &&
         (journal
-          ? (journal.state.overrides[channelId]?.set ?? 0)
+          ? (ownValue(journal.state.overrides, channelId)?.set ?? 0)
           : reads.unreadSet(channelId)) <= unreadSet;
       handles.add(dispose);
       // Reading a DM reads all of it, through the newest retained message,
@@ -3160,7 +3340,7 @@ export function createUnread({
               (local) => reads.localUnread(local) && !shields(local, stay),
             );
           dmRead =
-            (reads.state().frontiers[channelId] ?? -1) < cut ||
+            (ownValue(reads.state().frontiers, channelId) ?? -1) < cut ||
             manual(channelId) ||
             reminders.length
               ? ordered.read(
@@ -3242,7 +3422,7 @@ export function createUnread({
             !rootId &&
             (!!reads.localUnread(channelId) ||
               overrideActive(
-                state.overrides[channelId],
+                ownValue(state.overrides, channelId),
                 effectiveFrontier(state, channelId),
               ));
           // Reaching a thread's bottom ends its own and its replies' local
@@ -3322,8 +3502,8 @@ export function createUnread({
             const state = reads.state();
             if (
               (entry &&
-                !state.overrides[targetKey(target)] &&
-                caughtUp(entry, (key) => state.frontiers[key])) ||
+                !ownValue(state.overrides, targetKey(target)) &&
+                caughtUp(entry, (key) => ownValue(state.frontiers, key))) ||
               (effectiveFrontier(
                 reads.state(),
                 targetKey(target),
@@ -3442,7 +3622,10 @@ export function createUnread({
             timestamp: entry.event.created_at,
             channelId,
           }));
-        const covered = (state.frontiers[channelId] ?? -1) >= cut;
+        // Reading a Solo chat from Activity also ends its whole-chat mark.
+        const marked = snapshot(target).manual !== "none";
+        const covered =
+          (ownValue(state.frontiers, channelId) ?? -1) >= cut && !marked;
         return reads.readMessages(
           covered
             ? marks
@@ -3913,6 +4096,7 @@ export function createUnread({
       repairAgain = requested;
       indexed = false;
       events.clear();
+      inboxChannels.clear();
       forget();
       known.clear();
       capped.clear();
@@ -3935,7 +4119,6 @@ export function createUnread({
       membershipListeners.clear();
       for (const stop of [...handles]) stop();
       stopRead();
-      stopLocal();
       stopProfiles?.();
       stopFollows();
       stopChannels();
@@ -3949,6 +4132,8 @@ export function createUnread({
       clearInboxTimer();
       inboxSnapshot = undefined;
       inboxDirty = true;
+      inboxChannels.clear();
+      inboxReads = undefined;
       inboxListeners.clear();
       openChannels.clear();
       seenRows.clear();

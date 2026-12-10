@@ -19,7 +19,7 @@ jobs:
           - platform: windows-latest
             target: x86_64-pc-windows-msvc
             args: ""
-          # Fork (k2alpha, 1.0.11-3): Apple Silicon Macs only. Ad-hoc signed,
+          # Fork (k2alpha, 1.0.14-1): Apple Silicon Macs only. Ad-hoc signed,
           # not notarized: the first launch needs System Settings →
           # Privacy & Security → Open Anyway; updates install without it.
           - platform: macos-latest
@@ -45,7 +45,7 @@ jobs:
       - name: Install pnpm
         uses: pnpm/action-setup@v4
         with:
-          version: 11.8.0
+          version: 11.28.8
 
       - name: Install frontend dependencies
         run: pnpm install --frozen-lockfile

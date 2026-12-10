@@ -36,7 +36,7 @@
 - NSIS Installation: Per-user (`currentUser`, no UAC/admin elevation required).
 
 ## Fork features (see docs/designs/fork-ports-1.0.md)
-- Platforms: Windows x64 (NSIS) and, since `1.0.11-3`, Apple Silicon macOS (`aarch64-apple-darwin`, app + DMG, ad-hoc signed `signingIdentity: "-"`, not notarized: first launch needs System Settings → Privacy & Security → Open Anyway; the updater serves both from one `latest.json`). No Intel Mac build.
+- Platforms: Windows x64 (NSIS) and, since `1.0.14-1`, Apple Silicon macOS (`aarch64-apple-darwin`, app + DMG, ad-hoc signed `signingIdentity: "-"`, not notarized: first launch needs System Settings → Privacy & Security → Open Anyway; the updater serves both from one `latest.json`). No Intel Mac build.
 - File versions (`src/features/fork/file-versions`, `src/bundled/files`), `@channel`/`@here` (`src/features/fork/mention-scope.ts`, `here-alert.ts`).
 - Channel order by latest activity (`src/features/relay/message-order.ts` `compareByActivity`, used by `src/features/messages/ChannelTimeline.tsx`), since `1.0.11-2`: loaded threads sorted by their newest reply.
 - Gmail (`src-tauri/src/k2_gmail.rs`, `src/bundled/gmail`, shared card `src/features/fork/google-account`), since `1.0.11-2`: attach from Gmail, post an email into a channel, send or reply by email; every send confirmed natively. One Google connection with Meet (scopes `meetings.space.created`, `gmail.readonly`, `gmail.send`); the Gmail API is enabled on the `buzz-fork` project, which is Internal to k2alpha.ai.
