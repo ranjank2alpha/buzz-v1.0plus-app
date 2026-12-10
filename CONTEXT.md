@@ -36,6 +36,7 @@
 - NSIS Installation: Per-user (`currentUser`, no UAC/admin elevation required).
 
 ## Fork features (see docs/designs/fork-ports-1.0.md)
+- Relay pin (since `1.0.14-1`): release builds set `BUZZ_BUILD_RELAY_POLICY={"pinned":"k2alpha.communities.buzz.xyz","allowlist":[]}` in `release.yml`; a local build must set the same variable or it is unpinned.
 - Platforms: Windows x64 (NSIS) and, since `1.0.14-1`, Apple Silicon macOS (`aarch64-apple-darwin`, app + DMG, ad-hoc signed `signingIdentity: "-"`, not notarized: first launch needs System Settings → Privacy & Security → Open Anyway; the updater serves both from one `latest.json`). No Intel Mac build.
 - File versions (`src/features/fork/file-versions`, `src/bundled/files`), `@channel`/`@here` (`src/features/fork/mention-scope.ts`, `here-alert.ts`).
 - Channel order by latest activity (`src/features/relay/message-order.ts` `compareByActivity`, used by `src/features/messages/ChannelTimeline.tsx`), since `1.0.11-2`: loaded threads sorted by their newest reply.
