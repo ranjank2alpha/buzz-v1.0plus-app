@@ -2448,13 +2448,19 @@ it("qualified viewing is lease-scoped and never writes a read marker", async () 
   lease.dispose();
   expect(attention().viewing).toBe(false);
 });
-it("attention fails closed after deletion or access loss, and viewing cannot survive regrant", () => {
+it("attention fails closed for wrong-channel, deleted, and inaccessible messages, and viewing cannot survive regrant", () => {
   const h = setup();
   h.grant("room");
   const row = message(h.alice, "room", "mention", 11, [["p", h.viewer.pubkey]]);
   h.emit([row]);
   const lease = h.session.unread.reading("room");
   lease.view([row.id], () => true);
+  h.grant("other");
+  expect(h.session.unread.attention("other", row.id)).toEqual({
+    status: "unknown",
+    unread: false,
+    viewing: false,
+  });
   h.emit([
     signed(h.alice, {
       kind: 5,

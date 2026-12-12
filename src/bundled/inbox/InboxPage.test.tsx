@@ -4617,6 +4617,13 @@ it("re-clicking a DM row opened as a thread opens the whole DM once a top-level 
   act(() => h.emit([top]));
   await waitFor(() => expect(dm.row()?.messageIds).toContain(top.id));
   expect(dm.row()?.threadOnly).toBeUndefined();
+  // Live messages reach the list on the Inbox's coalesced publish; the viewer
+  // re-clicks the row once it shows the new message.
+  await waitFor(() =>
+    expect(
+      screen.getByRole("button", { name: "Open Alice in DM" }),
+    ).toHaveTextContent("A new top-level message"),
+  );
   // The captured thread would hide the row's current message.
   dm.open();
   await dmTabShows("whole");

@@ -1609,17 +1609,17 @@ describe("link preview dismissal edits", () => {
     const original = message(
       alice,
       channel,
-      "See https://a.test/x and [https://b.test](https://b.test)",
+      "See https://a.test/x and [https://b.test](https://b.test) [docs](https://c.test)",
       10,
     );
     const first = edit(
       original,
-      "See <https://a.test/x> and [https://b.test](https://b.test)",
+      "See <https://a.test/x> and [https://b.test](https://b.test) [docs](<https://c.test>)",
       11,
     );
     const second = edit(
       original,
-      "See <https://a.test/x> and <https://b.test>",
+      "See <https://a.test/x> and <https://b.test> [docs](<https://c.test>)",
       12,
     );
     const [row] = foldMessages(channel, relay.pubkey, [
@@ -1627,7 +1627,9 @@ describe("link preview dismissal edits", () => {
       first,
       second,
     ]);
-    expect(row?.content).toBe("See <https://a.test/x> and <https://b.test>");
+    expect(row?.content).toBe(
+      "See <https://a.test/x> and <https://b.test> [docs](<https://c.test>)",
+    );
     expect(row?.edited).toBeUndefined();
   });
 

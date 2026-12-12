@@ -43,6 +43,7 @@ import type {
 } from "./local-activity";
 import { mayDirect, type MentionRefusal } from "./owner-attestation";
 import type { MentionPlacement } from "./mention-placement";
+import { actualTurnNotes } from "./mention-context";
 import { threadReference } from "../relay/thread-reference";
 import {
   hasEventProof,
@@ -103,6 +104,7 @@ import {
   admitted,
   CATCH_UP_PAGES,
   finished,
+  heardAfter,
   heardOf,
   inStream,
   MENTIONS,
@@ -159,34 +161,72 @@ const remember = (ids: Set<string>, id: string) => {
   if (ids.size > DELIVERED_LIMIT)
     ids.delete(ids.values().next().value as string);
 };
+type TurnNote = { text: string; startup?: symbol };
+type StartupContext = { taken?: symbol };
+
 /** `handle` for one turn whose own `notes` come first, whatever
  * conversation its harness asks for, and come back to it, not to that
  * conversation, when the harness puts them back. */
-function withNotes(handle: AgentHandle, notes: readonly string[]) {
+function withNotes(
+  handle: AgentHandle,
+  notes: readonly string[],
+  startup?: {
+    state: StartupContext;
+    read(
+      channel: string,
+      replyRoot?: string,
+      restored?: string,
+    ): string | undefined;
+  },
+) {
   // A plugin's note cannot pose as the turn's event or steer section.
-  let pending = notes.map(unframed);
-  let taken: string[] = [];
+  let pending: TurnNote[] = notes.map((text) => ({ text: unframed(text) }));
+  const taken: TurnNote[] = [];
+  let restoredContext: string | undefined;
+  const take = (channelId: string, root?: string, replyRoot?: string) => {
+    const own = pending;
+    pending = [];
+    if (startup && !startup.state.taken) {
+      const context = startup.read(channelId, replyRoot, restoredContext);
+      if (context) {
+        const token = Symbol();
+        startup.state.taken = token;
+        own.push({
+          text: restoredContext ?? unframed(context),
+          startup: token,
+        });
+        restoredContext = undefined;
+      }
+    }
+    taken.push(...own);
+    return [
+      ...own.map(({ text }) => text),
+      ...(handle.notes?.(channelId, root) ?? []),
+    ];
+  };
   return Object.freeze({
     ...handle,
-    notes: (channelId: string, root?: string) => {
-      const own = pending;
-      pending = [];
-      taken = [...taken, ...own];
-      return [...own, ...(handle.notes?.(channelId, root) ?? [])];
-    },
+    notes: (channelId: string, root?: string) => take(channelId, root),
+    [actualTurnNotes]: take,
     restoreNotes: (
       channelId: string,
       back: readonly string[],
       root?: string,
     ) => {
       const others: string[] = [];
-      const own: string[] = [];
+      const own: TurnNote[] = [];
       for (const text of back) {
-        const at = taken.indexOf(text);
-        if (at < 0) others.push(text);
+        const at = taken.findIndex((note) => note.text === text);
+        const note = taken[at];
+        if (!note) others.push(text);
         else {
           taken.splice(at, 1);
-          own.push(text);
+          if (!note.startup) own.push(note);
+          // Only returning this take can make the request eligible again.
+          else if (startup?.state.taken === note.startup) {
+            delete startup.state.taken;
+            restoredContext = note.text;
+          }
         }
       }
       pending = [...own, ...pending];
@@ -289,6 +329,8 @@ type Job = {
   work?: ReturnType<LocalAgentActivity["begin"]>;
   trigger: Trigger;
   channelId?: string;
+  /** Shared across in-memory retries. A resumed request has no startup context. */
+  startupContext?: StartupContext | null | undefined;
   /** This request already has native placement. */
   nativePlacement?: true;
   /** Private text a plugin added to a mention it delivered
@@ -716,6 +758,11 @@ export type RunnerHost = RunnerHandleHost & {
     event: RelayEvent,
     signal: AbortSignal,
   ): Promise<import("./mention-placement").PlacedMention>;
+  mentionContext?(
+    agent: Agent,
+    channel: string,
+    event: RelayEvent,
+  ): string | undefined;
   routeConversation?(
     agent: Agent,
     type: RegisteredAgentType,
@@ -827,6 +874,10 @@ export class AgentRunners {
   private reloads = new Set<string>();
   /** Catch-up progress of each watch stream, as saved. */
   private checkpoints: Readonly<Record<string, Checkpoint>>;
+  /** Whether `checkpoints` is the record the host read or was given, which it
+   * keeps as what is saved and compares with the next: the first change after
+   * that copies it, and the rest change the copy. */
+  private checkpointsShared = true;
   private batchingCheckpoints = false;
   private heardCheckpointDirty = false;
   private checkpointFlushQueued = false;
@@ -1804,24 +1855,28 @@ export class AgentRunners {
   private heardIn(key: string, event: RelayEvent) {
     const checkpoint = this.checkpoints[key];
     if (!checkpoint || !undelivered(checkpoint, event)) return false;
-    this.checkpoints = {
-      ...this.checkpoints,
-      [key]: heardOf(checkpoint, [...(checkpoint.heard ?? []), event]),
-    };
+    this.changeCheckpoints()[key] = heardAfter(checkpoint, event);
     return true;
+  }
+  /** The checkpoints, to change a stream's in place: one copy for all the
+   * changes made before the next save, not one for each. */
+  private changeCheckpoints() {
+    if (this.checkpointsShared) {
+      this.checkpoints = { ...this.checkpoints };
+      this.checkpointsShared = false;
+    }
+    return this.checkpoints as Record<string, Checkpoint>;
   }
   /** Sets a stream's checkpoint, keeping what it heard live past it as well
    * as what the checkpoint itself lists as heard. */
   private setCheckpoint(key: string, checkpoint: Checkpoint) {
     // Kept below a window's cursor too: one read with an overlap lists there
     // what it gave, which a restart before it is done must not give again.
-    this.checkpoints = {
-      ...this.checkpoints,
-      [key]: heardOf(checkpoint, [
-        ...(this.checkpoints[key]?.heard ?? []),
-        ...(checkpoint.heard ?? []),
-      ]),
-    };
+    const heard = this.checkpoints[key]?.heard ?? [];
+    this.changeCheckpoints()[key] = heardOf(checkpoint, [
+      ...heard,
+      ...(checkpoint.heard ?? []),
+    ]);
   }
   private currentReadRetry(
     attention: Agent["attention"],
@@ -2703,9 +2758,13 @@ export class AgentRunners {
         streamKey(key, PRIVATE_MENTIONS),
       ]),
     ]);
-    this.checkpoints = Object.fromEntries(
-      Object.entries(this.checkpoints).filter(([key]) => keys.has(key)),
-    );
+    // Only a stream that went is taken out: the record is kept otherwise.
+    if (Object.keys(this.checkpoints).some((key) => !keys.has(key))) {
+      this.checkpoints = Object.fromEntries(
+        Object.entries(this.checkpoints).filter(([key]) => keys.has(key)),
+      );
+    }
+    this.checkpointsShared = true;
     try {
       this.host.checkpoints.write(this.checkpoints);
     } catch (error) {
@@ -3557,8 +3616,11 @@ export class AgentRunners {
       runner.delivered.has(job.trigger.event.id)
     )
       return true;
-    if (job.trigger.type === "mention")
+    if (job.trigger.type === "mention") {
       runner.mentioned.set(job.trigger.event.id, job.trigger.event.created_at);
+      if (job.startupContext === undefined)
+        job.startupContext = job.trigger.resumed ? null : {};
+    }
     const now = Date.now();
     const lane = laneOf(job.trigger);
     const rate = runner.rates[lane];
@@ -3687,6 +3749,7 @@ export class AgentRunners {
                 trigger.type === "mention"
                   ? { type: "mention", event: trigger.event }
                   : trigger,
+              startupContext: job.startupContext,
               ...(job.channelId ? { channelId: job.channelId } : {}),
               ...(job.nativePlacement ? { nativePlacement: true } : {}),
               ...(job.note ? { note: job.note } : {}),
@@ -4134,7 +4197,41 @@ export class AgentRunners {
             }
           : undefined,
       );
-      const turnHandle = notes.length ? withNotes(handle, notes) : handle;
+      // Most harnesses follow placement. A harness that decides its own reply
+      // root can supply that root without changing the session's notes address.
+      const startupContext = job.startupContext;
+      const placedInThread = placement && "root" in placement;
+      let checkedContext = false;
+      const startup =
+        trigger.type === "mention" && mentionChannel && startupContext
+          ? {
+              state: startupContext,
+              read: (
+                channel: string,
+                replyRoot?: string,
+                restored?: string,
+              ) => {
+                if (
+                  channel !== mentionChannel ||
+                  (replyRoot === undefined
+                    ? placedInThread
+                    : replyRoot !== trigger.event.id)
+                )
+                  return;
+                if (restored !== undefined) return restored;
+                if (checkedContext) return;
+                checkedContext = true;
+                return this.host.mentionContext?.(
+                  agent,
+                  mentionChannel,
+                  trigger.event,
+                );
+              },
+            }
+          : undefined;
+      signal.throwIfAborted();
+      const turnHandle =
+        notes.length || startup ? withNotes(handle, notes, startup) : handle;
       // The gateway's context names the conversation the turn moved to.
       const routed =
         placement && routing.gateway

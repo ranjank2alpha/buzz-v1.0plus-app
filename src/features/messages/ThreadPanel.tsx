@@ -13,10 +13,12 @@ import { ActivityExpansion } from "./ActivityExpansion";
 import { ActivityGroupPreview } from "./ActivityGroupPreview";
 import {
   activityPresentation,
+  workAnchors,
   useActivityHistorySnapshot,
   useStableRowActivity,
 } from "./activity-presentation";
 import { activityRuns, relayedRuns } from "./activity-groups";
+import { useWorkPlaces } from "../conversation/typing-presentation";
 import { RelayedRunPreview } from "./RelayedRunPreview";
 import { DayDivider } from "./MessageTimestamp";
 import { MessageLoading } from "./MessageLoading";
@@ -57,7 +59,7 @@ import type {
 import type { ChannelMessage } from "../relay/contracts";
 import { compareMessages } from "../relay/message-order";
 import type { RelaySession } from "../relay/session";
-import { ClaimMainDraft, MainComposer } from "./reply-hold";
+import { ClaimMainDraft, MainComposer, useReplyHold } from "./reply-hold";
 import {
   threadFailure,
   type ThreadRetarget,
@@ -67,6 +69,7 @@ import {
 import { useProfileGeneration, useRowProfiles } from "../relay/react";
 import { diffPreview, rowProfileIds } from "../relay/membership";
 import { plainText } from "../markdown/plain-text";
+import { createMediaSeek, type MediaSeek } from "./collapsed-media";
 import type { DetailsState } from "./DetailsMessage";
 import { MessageRow, type MessageLinkOrigin } from "./MessageRow";
 import { MessageContextMenus } from "./MessageActionBar";
@@ -956,15 +959,46 @@ function ThreadMessages({
       snapshot.root ? [snapshot.root, ...snapshot.replies] : snapshot.replies,
     [snapshot.root, snapshot.replies],
   );
-  // Remembered agents follow the viewer's latest message here, not the root.
-  // Undefined until the first page lands: the seeded root is not yet the thread.
-  const threadSeed = useMemo(
-    () =>
-      snapshot.status === "ready"
-        ? rows.filter((row) => row.authorId === session.viewer).at(-1)
-        : undefined,
-    [snapshot.status, rows, session.viewer],
+  const agentChoices = useSyncExternalStore(
+    session.agentChoices.subscribe,
+    session.agentChoices.snapshot,
+    session.agentChoices.snapshot,
   );
+  // Remembered agents follow the viewer's latest message here, not the root.
+  // Before the viewer writes, a thread that only one of their own agents has
+  // written in is addressed to that agent; any other author ends that. Rows
+  // resumed from a closed view, or missing older pages, may not be the whole
+  // thread, so they never seed it. Keyed by the root, so the agent's next
+  // reply doesn't bring back a tag the viewer removed. Undefined until the
+  // first page lands: the seeded root is not yet the thread.
+  const threadSeed = useMemo(() => {
+    if (snapshot.status !== "ready") return undefined;
+    const own = rows.filter((row) => row.authorId === session.viewer).at(-1);
+    const root = snapshot.root;
+    if (
+      own ||
+      !root ||
+      snapshot.canLoadMore ||
+      snapshot.limited ||
+      snapshot.resumed
+    )
+      return own;
+    return rows.every((row) => row.authorId === root.authorId) &&
+      agentChoices.identities.some(
+        (choice) => choice.pubkey === root.authorId && !choice.deleting,
+      )
+      ? { id: root.id, mentions: [root.authorId] }
+      : undefined;
+  }, [
+    snapshot.status,
+    snapshot.root,
+    snapshot.canLoadMore,
+    snapshot.limited,
+    snapshot.resumed,
+    rows,
+    session.viewer,
+    agentChoices,
+  ]);
   const authors = [...new Set(rows.flatMap(rowProfileIds))].sort().join(":");
   const profileGeneration = useProfileGeneration(session.profiles);
   useEffect(() => {
@@ -1733,10 +1767,8 @@ function ThreadMessages({
     setReplyFocus((value) => value + 1),
   );
   const pendingReplyFocus = usePendingRequest(replyFocus);
-  const [mediaSeek, setMediaSeek] = useState<{
-    seconds: number;
-    request: number;
-  }>();
+  const [mediaSeek, setMediaSeek] = useState<MediaSeek>();
+  useLayoutEffect(() => mediaSeek?.observeHides(), [mediaSeek]);
   const rootId = snapshot.root?.id;
   const rootPresentation = useMemo(
     () =>
@@ -1772,6 +1804,41 @@ function ThreadMessages({
       ),
     [tree, activitySnapshot, agentPubkeys, rootId, loadedRows],
   );
+  // The rows this thread mounts, from top to bottom, as `renderReplies` draws
+  // them: a branch under its parent while it is open, and none of a folded
+  // run of relayed messages.
+  const displayedRows = useMemo(() => {
+    const ids = snapshot.root ? [snapshot.root.id] : [];
+    const level = (parent: string | undefined) => {
+      const siblings = tree.children.get(parent) ?? [];
+      const folded = new Set(
+        relayedRuns(siblings, lineRow ?? undefined)
+          .map((run) => run.ids)
+          .filter(
+            (run) =>
+              run.every((id) => !tree.children.get(id)?.length) &&
+              !run.some((id) => expandedActivity.has(id)),
+          )
+          .flat(),
+      );
+      for (const row of siblings) {
+        if (folded.has(row.id)) continue;
+        ids.push(row.id);
+        if (expanded.has(row.id)) level(row.id);
+      }
+    };
+    level(undefined);
+    return ids;
+  }, [snapshot.root, tree, lineRow, expanded, expandedActivity]);
+  // One answer for the whole thread, as an agent's running work shows under
+  // its latest message displayed below the request, at whichever level: a
+  // request in a branch is followed by a reply at the top level, and a
+  // request there by a reply in its branch.
+  const workPlaces = useMemo(
+    () => workAnchors(loadedRows, agentPubkeys, displayedRows),
+    [loadedRows, agentPubkeys, displayedRows],
+  );
+  useWorkPlaces(session, channelId, rootId, workPlaces.places);
   const liveAgents = useLiveConversationAgents(session, channelId, rootId);
   const lastMessage = publicMessageNeighbor(rows, rows.length, -1);
   // With no reply yet, the root is the thread's latest message.
@@ -1848,12 +1915,16 @@ function ThreadMessages({
         openRootMedia(videoOwner.id, videoAttachment, Math.max(0, seconds - 3));
         return;
       }
-      setMediaSeek((current) => ({
-        seconds,
-        request: (current?.request ?? 0) + 1,
-      }));
+      setMediaSeek((current) =>
+        createMediaSeek(
+          scope,
+          videoOwner,
+          seconds,
+          (current?.request ?? 0) + 1,
+        ),
+      );
     },
-    [videoOwner, videoAttachment, onOpenMediaReview, openRootMedia],
+    [scope, videoOwner, videoAttachment, onOpenMediaReview, openRootMedia],
   );
   useLayoutEffect(() => {
     const previous = previousReplies.current;
@@ -2213,6 +2284,34 @@ function ThreadMessages({
     observer.observe(end);
     return () => observer.disconnect();
   }, [followEnd]);
+  // A reply-hold release remounts the composer below the history, and the
+  // browser can clamp a history at its end while it lays out the new one, with
+  // no size change for the observer above to see. The scroll that clamp reports
+  // reads as the reader leaving the end, so a reader who followed it and has
+  // not since scrolled, pressed or typed is put back there.
+  const replyHeld = useReplyHold().held;
+  const wasHeld = useRef(replyHeld);
+  useLayoutEffect(() => {
+    const released = wasHeld.current && !replyHeld;
+    wasHeld.current = replyHeld;
+    const element = scroller.current;
+    if (!released || !element || !positioned.current || !follow.current) return;
+    const since = intent.current;
+    // Latest details that no longer fit show from their start and stop
+    // following there; a later pass must not take that back.
+    let left = false;
+    const restore = () => {
+      if (left || intent.current !== since || jumpingToLatest.current) return;
+      follow.current = true;
+      followEnd(element);
+      left = !follow.current;
+    };
+    // The composer remounts in the commit after this one, before paint; the
+    // next frame catches a remount that lands later.
+    queueMicrotask(restore);
+    const frame = requestAnimationFrame(restore);
+    return () => cancelAnimationFrame(frame);
+  }, [replyHeld, followEnd]);
   // Main's retained presentation can be usable before the initial history walk
   // finishes. That is not yet automatic reading intent. Exact revealed targets
   // remain individually readable; later background refreshes keep earned readiness.
@@ -2432,6 +2531,11 @@ function ThreadMessages({
               `replied:${row.id}`,
               presentation.repliedAgents.get(row.id),
             )}
+            anchoredAgents={stableActivity.agents(
+              `anchored:${row.id}`,
+              workPlaces.after.get(row.id),
+            )}
+            anchorsWork={workPlaces.rows.has(row.id)}
             stoppedRequest={requestId ? requestRows.get(requestId) : undefined}
             recordedActivity={stableActivity.activity(
               row.id,
@@ -3010,6 +3114,10 @@ function ThreadMessages({
                       `replied:${snapshot.root.id}`,
                       rootReplies.repliedAgents.get(snapshot.root.id),
                     )}
+                    anchoredAgents={stableActivity.agents(
+                      `anchored:${snapshot.root.id}`,
+                      workPlaces.after.get(snapshot.root.id),
+                    )}
                     recordedActivity={stableActivity.activity(
                       snapshot.root.id,
                       rootActivity,
@@ -3025,12 +3133,7 @@ function ThreadMessages({
                     layout="thread"
                     retry={session.messages.retry}
                     mediaMode="thread"
-                    {...(mediaSeek
-                      ? {
-                          mediaSeekTo: mediaSeek.seconds,
-                          mediaSeekRequest: mediaSeek.request,
-                        }
-                      : {})}
+                    mediaSeek={mediaSeek}
                     {...(onOpenMediaReview
                       ? { onOpenMediaReview: openRootMedia }
                       : {})}

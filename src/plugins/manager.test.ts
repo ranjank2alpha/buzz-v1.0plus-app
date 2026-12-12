@@ -231,6 +231,12 @@ it("keeps the last usable configuration on refresh failure", async () => {
   expect(plugins.startup()).toBe("ready");
   expect(pages.snapshot()).toHaveLength(1);
   expect(plugins.snapshot().refreshError).toContain("Storage offline");
+  await expect(plugins.readCurrentConfiguration()).resolves.toBeUndefined();
+  vi.mocked(installation.getCatalog).mockResolvedValueOnce(ready(false));
+  await expect(plugins.readCurrentConfiguration()).resolves.toEqual(
+    ready(false),
+  );
+  expect(plugins.snapshot().configuration).toEqual(ready());
 });
 it("bounds startup reads, permits recovery, and ignores the late read", async () => {
   const initial = deferred();

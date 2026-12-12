@@ -40,9 +40,9 @@ export function compareMessages(
 }
 
 /** Fork (k2alpha): the channel view's order: latest activity ascending (a
- * thread's newest reply, else its own time). Equal activity falls back to
- * `compareMessages`, so ties resolve as in the upstream order. Only the
- * channel timeline uses it; loading, read marks and threads keep
+ * thread's newest reply, else its own time). Equal activity keeps the given
+ * order, as sorting is stable, so rows the store ordered stay in its order.
+ * Only the channel timeline uses it; loading, read marks and threads keep
  * `compareMessages`. */
 export function compareByActivity(
   a: Parameters<typeof compareMessages>[0] & {
@@ -54,7 +54,7 @@ export function compareByActivity(
 ) {
   const activity = (row: typeof a) =>
     Math.max(row.createdAtMs ?? row.createdAt * 1000, row.lastReplyMs ?? 0);
-  return activity(a) - activity(b) || compareMessages(a, b);
+  return activity(a) - activity(b);
 }
 
 /**

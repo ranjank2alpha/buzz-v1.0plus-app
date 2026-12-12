@@ -104,6 +104,7 @@ import { IconButton } from "../../shared/design-system/ui/IconButton";
 import { ChannelHeaderMenu } from "./ChannelHeaderMenu";
 import { ChannelSettingsPanel } from "./ChannelSettingsPanel";
 import { ChannelJoinNotice } from "../../features/messages/ChannelJoinNotice";
+import { ComposerRecoveryNotice } from "../../features/messages/ComposerRecoveryNotice";
 import { ChannelStateNotice, ChannelStateRegion } from "./ChannelStateNotice";
 import {
   ChannelLifecycleActions,
@@ -114,7 +115,10 @@ import {
   messageLinkOffer,
   type PageNavigation,
 } from "../../features/navigation/service";
-import type { Navigation } from "../../features/navigation/controller";
+import {
+  type Navigation,
+  visitBeneath,
+} from "../../features/navigation/controller";
 import { targetKey, type OpenTarget } from "../../features/navigation/targets";
 import {
   dismissalOf,
@@ -138,6 +142,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useInsertionEffect,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -169,6 +174,7 @@ import {
   panelSide,
   type PanelOpening,
   type Panels,
+  type RegisteredPanel,
 } from "../../features/panels/service";
 import { PanelWorkspace } from "../../features/panels/PanelWorkspace";
 import { usePanelSplit } from "../../features/panels/usePanelSplit";
@@ -1682,6 +1688,12 @@ function ChannelWorkspace({
     >(undefined);
   const secondary = useConversationTabs({
     openInView: (opening, view) => inView.current?.(opening, view) ?? false,
+    closeInlinePanel: () => dismissLayer(),
+    inlinePanelKey:
+      (addressed?.layer?.channelId ?? addressed?.channelId) === currentId &&
+      addressed?.layer?.target?.startsWith("channel-panel:")
+        ? addressed.layer.target.slice("channel-panel:".length)
+        : undefined,
     state: tabState,
     relay,
     session: queries,
@@ -2339,6 +2351,11 @@ function ChannelWorkspace({
       navigator?.snapshot().entry.target,
       rootId,
       !!routedThread,
+      (visits) =>
+        visitBeneath(
+          navigator,
+          inlineLinkNavigation ? [inlineLinkNavigation.entryId] : visits,
+        )?.target,
     );
     if (dismissal) dismissInline(dismissal);
   };
@@ -2431,7 +2448,14 @@ function ChannelWorkspace({
   const openInView = (
     opening: PanelOpening,
     view: Readonly<{ channelId: string; rootId?: string | undefined }>,
+    trigger?: HTMLElement | null,
   ) => {
+    // The channel-panel address only stores the panel key and channel ID.
+    if (
+      opening.channelContext &&
+      (!opening.panel.channelMenu || opening.target !== opening.channelId)
+    )
+      return false;
     if (
       placeIn(
         { kind: "panel", panel: opening.panel },
@@ -2443,11 +2467,14 @@ function ChannelWorkspace({
       return false;
     setSettings(undefined);
     panelTrigger.current =
-      document.activeElement instanceof HTMLElement
+      trigger ??
+      (document.activeElement instanceof HTMLElement
         ? document.activeElement
-        : null;
+        : null);
     showLayer({
-      target: opening.target,
+      target: opening.channelContext
+        ? `channel-panel:${opening.panel.key}`
+        : opening.target,
       ...(opening.rootId ? { threadId: opening.rootId } : {}),
       channelId: view.channelId,
       ...(view.rootId ? { rootId: view.rootId } : {}),
@@ -2457,13 +2484,25 @@ function ChannelWorkspace({
   inView.current = openInView;
   // Draws the addressed panel layer. Its own links stay in its view.
   const renderLayer = (layer: PanelLayerAddress) => {
-    const panel = panels.resolve(layer.target);
+    const menuPanel = layer.target.startsWith("channel-panel:");
+    const panel = menuPanel
+      ? available.find((panel) => layer.target === `channel-panel:${panel.key}`)
+      : panels.resolve(layer.target);
     if (!panel) return undefined;
+    if (
+      menuPanel &&
+      (!drawerContext ||
+        drawerContext.channelId !== layer.channelId ||
+        !current ||
+        !panel.channelMenu?.eligible(current, queries))
+    )
+      return undefined;
     const opening: PanelOpening = {
       channelId: layer.channelId,
       ...(layer.threadId ? { rootId: layer.threadId } : {}),
       panel,
-      target: layer.target,
+      target: menuPanel ? layer.channelId : layer.target,
+      ...(menuPanel && drawerContext && { channelContext: drawerContext }),
     };
     // What leaves the linked thread's sheet for a tab stays beside the
     // conversation on screen, as the sheet keeps the reader in it. A thread
@@ -3184,6 +3223,76 @@ function ChannelWorkspace({
       !fullscreenMedia,
     contentReadyChannel === currentId,
   );
+  // The channel menu's panels, from its items or the selected row's buttons.
+  const openMenuPanel = (
+    panel: RegisteredPanel,
+    trigger: HTMLElement | null,
+  ) => {
+    const connection = relay.snapshot();
+    const channel = queries.channels
+      .list()
+      .channels.find((item) => item.id === currentId);
+    if (
+      connection.status !== "ready" ||
+      connection.cached ||
+      connection.session !== queries ||
+      !drawerContext ||
+      drawerContext.channelId !== channel?.id ||
+      !channel ||
+      channel.cached ||
+      (channel.readOnly && channel.viewerRole !== "guest") ||
+      !viewerMember(channel, queries.viewer) ||
+      !panels.snapshot().includes(panel) ||
+      !panel.channelMenu?.eligible(channel, queries)
+    )
+      return;
+    drawer.close();
+    const opening = {
+      panel,
+      channelId: channel.id,
+      target: channel.id,
+      channelContext: drawerContext,
+    };
+    if (openInView(opening, opening, trigger)) return;
+    panelTrigger.current = trigger;
+    open(opening, true);
+  };
+  const latestOpenMenuPanel = useRef(openMenuPanel);
+  latestOpenMenuPanel.current = openMenuPanel;
+  const rowButtons = handoff?.rowButtons;
+  // The selected channel's row shows its eligible panels' row buttons.
+  useLayoutEffect(() => {
+    if (!rowButtons || !currentId || cached) return;
+    const buttonPanels = available.filter(
+      (panel) => panel.channelMenu?.rowButton,
+    );
+    if (!buttonPanels.length) return;
+    return rowButtons.publish({
+      channelId: currentId,
+      buttons: (channel) =>
+        channel.id !== currentId ||
+        channel.cached ||
+        (channel.readOnly && channel.viewerRole !== "guest") ||
+        !viewerMember(channel, queries.viewer)
+          ? []
+          : buttonPanels.flatMap((panel) => {
+              const menu = panel.channelMenu;
+              return menu?.rowButton &&
+                menu.eligible(channel, queries) &&
+                (menu.rowButton.eligible?.(channel, queries) ?? true)
+                ? [
+                    {
+                      key: panel.key,
+                      text: menu.rowButton.text,
+                      label: menu.label,
+                      activate: (trigger: HTMLElement | null) =>
+                        latestOpenMenuPanel.current(panel, trigger),
+                    },
+                  ]
+                : [];
+            }),
+    });
+  }, [rowButtons, currentId, cached, available, queries]);
   // The conversation: full width for Solo, or the first main-pane tab.
   // The header title opens the same menu on right-click as the `…` button.
   const channelHeaderMenu = (
@@ -3227,37 +3336,7 @@ function ChannelWorkspace({
             )
           : []
       }
-      openMenuPanel={(panel) => {
-        const connection = relay.snapshot();
-        const channel = queries.channels
-          .list()
-          .channels.find((item) => item.id === currentId);
-        if (
-          connection.status !== "ready" ||
-          connection.cached ||
-          connection.session !== queries ||
-          !drawerContext ||
-          drawerContext.channelId !== channel?.id ||
-          !channel ||
-          channel.cached ||
-          (channel.readOnly && channel.viewerRole !== "guest") ||
-          !viewerMember(channel, queries.viewer) ||
-          !panels.snapshot().includes(panel) ||
-          !panel.channelMenu?.eligible(channel, queries)
-        )
-          return;
-        drawer.close();
-        panelTrigger.current = settingsTrigger.current;
-        open(
-          {
-            panel,
-            channelId: channel.id,
-            target: channel.id,
-            channelContext: drawerContext,
-          },
-          true,
-        );
-      }}
+      openMenuPanel={(panel) => openMenuPanel(panel, trigger.current)}
     >
       {children}
     </ChannelHeaderMenu>
@@ -3322,6 +3401,21 @@ function ChannelWorkspace({
             {resolving
               ? "Checking conversation access…"
               : "Select a channel to read it."}
+            <ComposerRecoveryNotice recovery={queries.recovery} />
+          </div>
+        )}
+        {current && !composing && (
+          // No composer here: the recovery line sits above the join notice,
+          // in the gap the history leaves above it.
+          <div
+            className="pointer-events-none absolute inset-x-0 z-10 flex justify-center"
+            style={{
+              bottom: channelNotice
+                ? `calc(${joinNoticeHeight}px - var(--space-3))`
+                : 0,
+            }}
+          >
+            <ComposerRecoveryNotice recovery={queries.recovery} floating />
           </div>
         )}
         {current && channelNotice && (
@@ -3490,34 +3584,45 @@ function ChannelWorkspace({
   const pinsPanel = available.find(
     (panel) => panel.key === "buzz.channels/pins",
   );
+  const openPinnedMessagesNow = (channelId: string, trigger: HTMLElement) => {
+    const connection = relay.snapshot();
+    if (
+      !pinsPanel ||
+      !drawerContext ||
+      channelId !== drawerContext.channelId ||
+      connection.status !== "ready" ||
+      connection.scope !== drawerContext.scope ||
+      connection.session !== queries ||
+      !panels.snapshot().includes(pinsPanel) ||
+      !mounted.current ||
+      destination.current.navigation?.signal.aborted
+    )
+      return;
+    panelTrigger.current = trigger;
+    open(
+      {
+        panel: pinsPanel,
+        channelId,
+        target: channelId,
+        channelContext: drawerContext,
+      },
+      true,
+      "side",
+    );
+  };
+  // A memoized callback keeps the render scope that made it alive, and that
+  // scope holds the render's other memoized callbacks. Remade on its own
+  // deps, this one chained every earlier render's scope together, and with
+  // them each closed tab's portal host and its listeners. One stable callback
+  // reading the latest render keeps a single scope instead.
+  const openPinnedMessagesRef = useRef(openPinnedMessagesNow);
+  useInsertionEffect(() => {
+    openPinnedMessagesRef.current = openPinnedMessagesNow;
+  });
   const openPinnedMessages = useCallback(
-    (channelId: string, trigger: HTMLElement) => {
-      const connection = relay.snapshot();
-      if (
-        !pinsPanel ||
-        !drawerContext ||
-        channelId !== drawerContext.channelId ||
-        connection.status !== "ready" ||
-        connection.scope !== drawerContext.scope ||
-        connection.session !== queries ||
-        !panels.snapshot().includes(pinsPanel) ||
-        !mounted.current ||
-        destination.current.navigation?.signal.aborted
-      )
-        return;
-      panelTrigger.current = trigger;
-      open(
-        {
-          panel: pinsPanel,
-          channelId,
-          target: channelId,
-          channelContext: drawerContext,
-        },
-        true,
-        "side",
-      );
-    },
-    [drawerContext, open, panelTrigger, panels, pinsPanel, queries, relay],
+    (channelId: string, trigger: HTMLElement) =>
+      openPinnedMessagesRef.current(channelId, trigger),
+    [],
   );
   const pinnedMessages = useMemo(
     () =>
