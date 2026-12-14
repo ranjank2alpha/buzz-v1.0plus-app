@@ -50,6 +50,8 @@ fn main() {
     configure_federated_identity();
     configure_enterprise_auth();
     configure_google_meet();
+    // Fork (k2alpha, 1.0.17-3): who receives version reports (k2_versions.rs).
+    println!("cargo:rerun-if-env-changed=BUZZ_BUILD_VERSION_REPORT_TO");
     // Release builds enable the updater only when both values are supplied; its
     // `plugins.updater` config comes from the same values via `tauri build --config`.
     println!("cargo:rerun-if-env-changed=BUZZ_UPDATER_PUBLIC_KEY");
@@ -333,6 +335,10 @@ fn main() {
             "google_status",
             "k2_drive_upload_begin",
             "k2_drive_upload",
+            "k2_version_recipient",
+            "k2_version_report",
+            "k2_version_open",
+            "k2_latest_release",
             "gmail_search",
             "gmail_message",
             "gmail_attachment",

@@ -1,6 +1,6 @@
 # Design: fork ports to Buzz 1.0
 
-Approved 20 Nov 2026 (Ranjan Kant). Fork: `ranjank2alpha/buzz-v1.0plus-app`, first build `1.0.5-1` on upstream `v1.0.5` (`f315ef5`). Moved to upstream `v1.0.6` (`be9373d`) as `1.0.6-1` on 21 Nov 2026 with no change to the ports. Moved to upstream `v1.0.11` as `1.0.11-1` on 6 Dec 2026, adding Google Meet (section 3). `1.0.11-2` adds channel order by latest activity (section 4) and Gmail (section 5). Moved to upstream `v1.0.14` (`d802d31`) as `1.0.14-1` on 10 Dec 2026, adding the Apple Silicon macOS build; upstream's web link previews (`buzz.web-previews`, on by default) are kept as upstream ships them, and every build is pinned to K2alpha's relay `k2alpha.communities.buzz.xyz` with an empty allowlist (`BUZZ_BUILD_RELAY_POLICY` in `release.yml`): it always opens there, cannot leave it, and cannot join any other relay. Moved to upstream `v1.0.15` (`91f13c5`) as `1.0.15-1` on 10 Dec 2026 with no change to the ports. Moved to upstream `v1.0.17` as `1.0.17-1` on 12 Dec 2026 with no change to the ports. Equal-activity ties in the channel order keep the store's order again (`1.0.15-1` had broken them to `compareMessages`, which moved rows the timeline had placed), and the "Loading older…" label, garbled since `1.0.11-2`, is restored. Upstream's scheduled messages carry the fork's mention-scope tags, and the earlier-version file picker is hidden while editing a scheduled message. `1.0.17-2` adds Google Drive for files over Buzz's limits (section 6).
+Approved 20 Nov 2026 (Ranjan Kant). Fork: `ranjank2alpha/buzz-v1.0plus-app`, first build `1.0.5-1` on upstream `v1.0.5` (`f315ef5`). Moved to upstream `v1.0.6` (`be9373d`) as `1.0.6-1` on 21 Nov 2026 with no change to the ports. Moved to upstream `v1.0.11` as `1.0.11-1` on 6 Dec 2026, adding Google Meet (section 3). `1.0.11-2` adds channel order by latest activity (section 4) and Gmail (section 5). Moved to upstream `v1.0.14` (`d802d31`) as `1.0.14-1` on 10 Dec 2026, adding the Apple Silicon macOS build; upstream's web link previews (`buzz.web-previews`, on by default) are kept as upstream ships them, and every build is pinned to K2alpha's relay `k2alpha.communities.buzz.xyz` with an empty allowlist (`BUZZ_BUILD_RELAY_POLICY` in `release.yml`): it always opens there, cannot leave it, and cannot join any other relay. Moved to upstream `v1.0.15` (`91f13c5`) as `1.0.15-1` on 10 Dec 2026 with no change to the ports. Moved to upstream `v1.0.17` as `1.0.17-1` on 12 Dec 2026 with no change to the ports. Equal-activity ties in the channel order keep the store's order again (`1.0.15-1` had broken them to `compareMessages`, which moved rows the timeline had placed), and the "Loading older…" label, garbled since `1.0.11-2`, is restored. Upstream's scheduled messages carry the fork's mention-scope tags, and the earlier-version file picker is hidden while editing a scheduled message. `1.0.17-2` adds Google Drive for files over Buzz's limits (section 6). `1.0.17-3` adds Team versions (section 7) and Manage channels (section 8).
 
 ## Summary
 
@@ -193,13 +193,71 @@ D. One link line per file (name, size, Google Drive); no link card.
 E. 2 GiB per file.
 F. The chip explains and connects Google, then resumes. As built, the chip's button starts the Google sign-in itself (as Gmail's dialogs do) instead of opening Settings: the composer has no route to Settings, and connecting in place saves a step. Settings → Google account shows Drive's state and Reconnect.
 
+## 7. Team versions
+
+Status: designed 14 Dec 2026 for `1.0.17-3`, revised after EGM review (11 findings, all addressed); decisions at the end of section 8.
+
+Each person's Buzz tells one person, set at build time, which version it runs. Only that person can read the reports, and only their app shows the **Team versions** page.
+
+### Reports
+
+- **Recipient.** `BUZZ_BUILD_VERSION_REPORT_TO`, set in `release.yml`, holds the recipient's public key (`npub` or 64-character hex). Without it, nothing is sent and no page appears. The value is read at compile time (`option_env!`); `build.rs` reruns when it changes. The webview learns it from the command `k2_version_recipient` (hex, or null).
+- **Envelope.** One kind `1059` event, signed by the sender's own Buzz identity, with one tag `["p", <recipient>]`. Its content is NIP-44 v2 encrypted from the sender's key to the recipient's: `{"k2":"buzz-version","version":"1.0.17-3","platform":"windows-x86_64"}`. The relay serves kind `1059` only to a reader whose filter names their own key in `#p` (`P_GATED_KINDS`), so the recipient alone can fetch it, and the content is unreadable to the relay. It is signed by the sender rather than by a throwaway key, because the app's live socket publishes only the viewer's own events. The relay can therefore see that a person sends the recipient something, but not what. Kind `1059` is accepted only over WebSocket, so it goes out on the live socket. `created_at` is the current time, never randomised as NIP-59 does: the relay refuses events more than 15 minutes from its clock.
+- **Native.** `identity/k2_versions.rs` (a child of `identity`, which holds the key): build and sign a report for the configured recipient, and open reports addressed to this identity. Opening verifies each event's signature, its kind, and that its one `p` tag is this identity. It decrypts with the author's key and returns only content that parses as a version report: `{pubkey, version, platform, at}`. Nothing else crosses to the webview, so this is not a general decrypt.
+- **Publishing.** `session.k2PublishEnvelope(event, signal)` (an upstream edit in `relay/session.ts`) sends one pre-signed event on the live socket, with a 30-second limit. It accepts only kind `1059`, signed by the viewer, with exactly one `p` tag. Without a live socket it rejects, and the report waits for the next try.
+- **When.** When the relay connection becomes ready, then every hour, the plugin compares what it last sent (version and UTC date, per community, in local storage on this device) with now. It sends when the version differs or the date has changed. A failed send (the socket still authenticating, say) leaves the record unchanged and tries again after 1 minute, then 5, then at the hourly check.
+- **Agents** do not report: only the desktop app's own identity does, and only under Tauri.
+
+### Team versions page (`k2.team-versions`)
+
+- Registered only while the viewer is the recipient; it is removed if the viewer changes.
+- Reads `{kinds: [1059], "#p": [viewer], since: 30 days ago, limit: 500}` with `readRemote`, newest first, paging back with `until` (the oldest `created_at` seen, minus one) until a page is short or `since` is reached; at most 20 pages. Opens them natively, and keeps the newest report per person and platform: a person on two computers has two rows.
+- The people list is the community roster (kind `13534` from the relay's archive authority), less agents and the viewer. An open community with no roster shows reports only, and says so.
+- **Columns:** name, version, platform (Windows or Mac), last seen. A row older than the latest release is marked **Behind**. The latest release is the `version` in the fork's update feed (`latest.json` at `BUZZ_UPDATER_ENDPOINT`), fetched natively by `k2_latest_release`; when the feed can't be read, nothing is marked. Versions compare as `X.Y.Z-N`, numerically per part.
+- People in the roster with no report in 30 days are listed under **Not reported**. Their build may predate this feature, or they have not opened Buzz since.
+- Sorted with Behind first, then by name. **Refresh** reads again.
+
+## 8. Manage channels
+
+Status: designed 14 Dec 2026 for `1.0.17-3`.
+
+One page for adding people to several channels, and for making several channels private or public. Each change is the existing single-channel operation, run once per channel, so the relay's permission checks are unchanged.
+
+### Page (`k2.manage-channels`, a primary page: sidebar Plugins list and search)
+
+- **Channel list.** Every listed channel except DMs and Solo chats: a checkbox, name, Private or Public, member count and the viewer's role. A search box filters by name, with **Select all shown** and **Clear**.
+- **Manageable channels.** Two rules, each the one Buzz already uses. Adding people follows the Members dialog: `canAddMembers(session, channel)` (any non-guest member of a channel that is not archived). Changing privacy follows Settings → General access: `summaryAccess(channel).canEdit` (owner or admin, not archived), and not `channel.cached`. A channel is selectable when either holds. A channel where neither holds is greyed out, with the reason: "You're a guest here", "Archived", or "Not a member". Each action applies to the selected channels its rule allows, and names the rest as skipped.
+- **Add people…** opens a picker that searches people by name (`session.searchProfiles`). It shows the chosen people as chips, then **Add to N channels**. Each channel starts `session.memberAdditions.add(channelId, pubkey)` for every chosen person not already a member, all in the same turn (`Promise.allSettled`, no await between), so the existing batching sends one relay command per channel. A refusal for one person (an agent's add policy, say) is shown against that person in that channel's result.
+- **Make private / Make public** opens one confirmation that lists the channels that would change. Channels whose `visibility` is already the target are skipped and named, so a view-only public channel stays as it is. Making a channel public uses Settings' **Public**: everyone can find it, read it and take part (`joinRole: member`). Text for public: "Everyone in the community will be able to find these channels, read their full history and post in them." Text for private: "People who are not members will lose access to these channels." Starter channels (`autoJoin`) being made private are named with Settings' warning: they stop adding new members while private, and start again if made public. On **Confirm**, each channel reads fresh details (`channelDetails.load`) and saves them with `generalAccessPolicy("private" | "public", joinRole)`, as Settings → General access does.
+- **Results.** A batch runs one channel at a time. Each channel shows Waiting, Done or Failed (with the relay's reason, and per person for additions). **Retry failed** runs only the failed ones. For an access change whose save went out but was not confirmed (`channelDetails.snapshot(id)` is `unconfirmed`), Retry first calls `channelDetails.check(id)`, as Settings' "Check save status" does, and saves again only if the change did not land. Nothing done is undone. `save` gets no page signal, so leaving the page never strands a save half-confirmed; the batch stops after the channel in progress.
+
+### Add to channels… on a profile
+
+- A person's profile (not the viewer's own, not an agent's) gets **Add to channels…**. It opens Manage channels with that person pre-chosen (`route: {version: 1, params: {person}}`); the page is keyed by the person, so each opening starts fresh. An upstream edit in `src/bundled/profiles/ProfilePanel.tsx`. The plugin is on by default; with it turned off, the button opens nothing.
+
+### Tests
+
+- Rust: report sealed and opened round trip; a report to another key, a forged signature, a wrong kind or extra `p` tags are refused; content that is not a version report is not returned; recipient parsing (npub and hex).
+- Frontend: report sent on a new version and once a day, not twice the same day, retried after a failure; the page appears only for the recipient; paging past 500 reports; newest report per person and platform; Behind and Not reported; version comparison (`1.0.17-3` > `1.0.17-2` > `1.0.9-1`); bulk add starts every person in one turn and reports per-person failures; Retry failed runs only failed channels and checks an unconfirmed save first; make public skips channels already public; each action uses its own rule.
+- Live: the relay accepts a kind `1059` report and serves it to the recipient only (read it from a second account: nothing returned); the page lists the team; add one person to three test channels; make two test channels private and back.
+
+### Decided (14 Dec 2026)
+
+A. A kind `1059` envelope to the recipient, signed by the sender (as built: signed directly by the sender, see Reports).
+B. A build setting with the recipient's public key.
+C. Sent after each update, and once a day.
+D. Name, version, platform, last seen; Behind flagged; Not reported listed.
+E. A Manage channels page, plus Add to channels… on a profile (as built: the page is listed among plugin pages; the sidebar's Channels section has no slot for plugins).
+F. Anyone, limited to channels they can already manage.
+G. One confirmation listing the channels; per-channel results with Retry failed.
+
 ## Risks and tests
 
 | Upstream file | Edit |
 | --- | --- |
 | `src/features/relay/attachments.ts` | `supersedes` tag from the attachment |
 | `src/features/messages/attachment-draft.ts`, `ComposerAttachments.tsx`, `MessageComposer.tsx` | Version choice and picker, saved with a draft's files so a reload keeps it (since `1.0.6-1`); `MessageComposer` only passes props |
-| `src/bundled/index.ts` | Files, Google Meet and Gmail entries |
+| `src/bundled/index.ts` | Files, Google Meet, Gmail, Team versions and Manage channels entries |
 | `src/features/conversation/contracts.ts`, `ComposerTools.tsx`, `src/features/messages/MessageComposer.tsx` | `attachFiles` for composer tools (Gmail) |
 | `src/features/relay/messages.ts` | Scope tag in `send` and `reply`; forwards drop `supersedes` |
 | `src/features/relay/contracts.ts`, `fold.ts`, `message-order.ts`, `src/features/messages/ChannelTimeline.tsx` | `lastReplyMs` from the thread summary; the channel view sorted by latest activity |
@@ -207,11 +265,15 @@ F. The chip explains and connects Google, then resumes. As built, the chip's but
 | `src/features/notifications/messages.ts` | `@here` rule |
 | `src/features/relay/unread.test.ts` | Appended scope tests |
 | `scripts/candidate-version.mjs`, `src-tauri/tauri.conf.json` | `-N` version suffix; the fork version |
-| `crates/plugin-manager/src/lib.rs` | Files, Google Meet and Gmail manifests in the desktop catalog, on by default |
-| `src-tauri/src/lib.rs`, `build.rs`, `capabilities/default.json`, `src/browser_permissions_tests.rs` | Google Meet, Gmail and Drive: modules, commands, their permissions, build-time OAuth client |
-| `.github/workflows/release.yml` | Google Meet secrets passed to the build |
+| `crates/plugin-manager/src/lib.rs` | Files, Google Meet, Gmail, Team versions and Manage channels manifests in the desktop catalog, on by default |
+| `src-tauri/src/lib.rs`, `build.rs`, `capabilities/default.json`, `src/browser_permissions_tests.rs` | Google Meet, Gmail, Drive and team versions: modules, commands, their permissions, build-time OAuth client and report recipient |
+| `.github/workflows/release.yml` | Google Meet secrets and the version report recipient passed to the build |
 | `src/features/messages/attachment-draft.ts`, `ComposerAttachments.tsx`, `use-draft-attachment-source.ts`, `src/features/relay/attachments.ts`, `native.ts` (`spoolFile` shared), `src/features/direct-messages/NewMessage.tsx`, `docs/buzz-help.md` | Google Drive: routing, Drive chip, link line, New Message origin, help line (since `1.0.17-2`) |
 | `src-tauri/src/relay.rs`, `src-tauri/src/relay/upload_spool.rs` | Google Drive: `mod k2_drive`; spool `begin` split into size check and `reserve` |
+| `src/features/relay/session.ts` | `k2PublishEnvelope`: one viewer-signed kind 1059 on the live socket (since `1.0.17-3`) |
+| `src-tauri/src/identity.rs` | `mod k2_versions` (version reports sealed and opened with the identity key) |
+| `src/bundled/profiles/ProfilePanel.tsx` | **Add to channels…** |
+| `src/app/pages.integration.test.mjs` | Checks only the agent activity plugin's accessories (the Files plugin adds its own) |
 
 - Mutes set in 0.X don't carry over (browser storage vs 1.0's encrypted preference). Users re-mute after moving.
 - The plugin APIs are a preview; plugin code stays thin.

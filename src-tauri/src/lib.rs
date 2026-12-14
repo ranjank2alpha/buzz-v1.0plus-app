@@ -75,6 +75,7 @@ mod jev;
 // Fork (k2alpha): Gmail from Buzz, and a Google Meet from a conversation.
 mod k2_gmail;
 mod k2_google_meet;
+mod k2_versions;
 mod keep_awake;
 #[cfg(target_os = "macos")]
 mod legacy_cli_shortcut;
@@ -1018,6 +1019,10 @@ fn commands<R: tauri::Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> bool + Sen
         k2_google_meet::google_status,
         relay::k2_drive::k2_drive_upload_begin,
         relay::k2_drive::k2_drive_upload,
+        k2_versions::k2_version_recipient,
+        k2_versions::k2_version_report,
+        k2_versions::k2_version_open,
+        k2_versions::k2_latest_release,
         k2_gmail::gmail_search,
         k2_gmail::gmail_message,
         k2_gmail::gmail_attachment,

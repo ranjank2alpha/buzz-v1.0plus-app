@@ -320,6 +320,9 @@ if that desktop app is up and running.
 - **Channels** are open (anyone can find and join them) or private (invite
   only). The member avatars in the header manage members, access and roles.
   Archived channels are read-only, and owners and admins can unarchive them.
+  **Manage channels** (Plugins list) adds people to several channels at once,
+  or makes several private or public; a person's profile has **Add to
+  channels…**. Each channel follows its usual rules.
 - **Workspaces.** Drag conversations in, or use **Move to…**. A workspace can
   set the folders and default agents for new chats started in it. Your own
   agents running on this computer can create, rename and remove workspaces,

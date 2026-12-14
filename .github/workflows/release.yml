@@ -68,6 +68,8 @@ jobs:
           # Fork (k2alpha, 1.0.14-1): every build is pinned to K2alpha's relay and
           # can join no other (docs/configuration.md, "Relay policy").
           BUZZ_BUILD_RELAY_POLICY: '{"pinned":"k2alpha.communities.buzz.xyz","allowlist":[]}'
+          # Fork (1.0.17-3): who receives version reports (Team versions).
+          BUZZ_BUILD_VERSION_REPORT_TO: npub14z0ne6emq2cwgaqdc6xt5l7kv03f4jdvge06ua8w2hdtvmt3qpfq4nplkz
           # The DMG's Finder layout step cannot run on a CI Mac (as upstream).
           TAURI_BUNDLER_DMG_IGNORE_CI: "true"
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}

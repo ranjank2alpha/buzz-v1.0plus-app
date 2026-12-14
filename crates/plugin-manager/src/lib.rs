@@ -815,6 +815,14 @@ fn bundled_manifests_for(gateway: Option<&gateway::Native>) -> Vec<Manifest> {
         serde_json::from_str(include_str!("../../../src/bundled/gmail/manifest.json"))
             .expect("gmail manifest"),
         serde_json::from_str(include_str!(
+            "../../../src/bundled/team-versions/manifest.json"
+        ))
+        .expect("team versions manifest"),
+        serde_json::from_str(include_str!(
+            "../../../src/bundled/manage-channels/manifest.json"
+        ))
+        .expect("manage channels manifest"),
+        serde_json::from_str(include_str!(
             "../../../src/bundled/link-previews/manifest.json"
         ))
         .expect("bundled link previews manifest"),
@@ -959,6 +967,8 @@ fn enabled_by_default(id: &str) -> bool {
             | "k2.files"
             | "k2.google-meet"
             | "k2.gmail"
+            | "k2.team-versions"
+            | "k2.manage-channels"
     ) || org_plugins()
         .iter()
         .any(|plugin| plugin.manifest.id == id && plugin.enabled_by_default)

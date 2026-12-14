@@ -1,0 +1,7 @@
+{
+  "id": "k2.manage-channels",
+  "name": "Manage channels",
+  "apiVersion": 1,
+  "description": "Add people to several channels at once, and make several channels private or public.",
+  "discovery": { "category": "productivity" }
+}

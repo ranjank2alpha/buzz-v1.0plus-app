@@ -3718,6 +3718,27 @@ export function createRelaySession(
             },
           })
         : undefined,
+    /** Fork (k2alpha, 1.0.17-3): sends one envelope the host sealed for a
+     * version report (kind 1059, from the viewer, one `p` tag) on the live
+     * socket, the only path the relay takes kind 1059 on. Nothing else. */
+    k2PublishEnvelope(
+      event: import("nostr-tools").VerifiedEvent,
+      signal: AbortSignal,
+    ): Promise<string> {
+      if (
+        event.kind !== 1059 ||
+        !transport?.viewer ||
+        event.pubkey !== transport.viewer ||
+        event.tags.length !== 1 ||
+        event.tags[0]?.[0] !== "p"
+      )
+        return Promise.reject(new Error("Not a version report"));
+      if (!traffic?.publish)
+        return Promise.reject(
+          new Error("Version reports need a live connection"),
+        );
+      return traffic.publish(event, signal);
+    },
     agentMemories: memories.capability,
     archives: archives.queries,
     media: (url: string, size?: "small", channel?: string | null) =>

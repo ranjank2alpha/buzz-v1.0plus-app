@@ -61,6 +61,10 @@ import * as googleMeet from "./google-meet";
 import * as files from "./files";
 import gmailManifest from "./gmail/manifest.json";
 import * as gmail from "./gmail";
+import teamVersionsManifest from "./team-versions/manifest.json";
+import * as teamVersions from "./team-versions";
+import manageChannelsManifest from "./manage-channels/manifest.json";
+import * as manageChannels from "./manage-channels";
 import changesetsManifest from "./changesets/manifest.json";
 import workflowsManifest from "./workflows/manifest.json";
 import type { BundledPlugin } from "../plugins/manager";
@@ -296,6 +300,18 @@ export const bundledPlugins: readonly BundledPlugin[] = [
     // Fork (k2alpha): Gmail from Buzz, on the person's request.
     manifest: { ...gmailManifest, apiVersion: 1 },
     module: gmail,
+    enabledByDefault: true,
+  },
+  {
+    // Fork (k2alpha): version reports; the page only for their recipient.
+    manifest: { ...teamVersionsManifest, apiVersion: 1 },
+    module: teamVersions,
+    enabledByDefault: true,
+  },
+  {
+    // Fork (k2alpha): add people to, or change privacy of, several channels.
+    manifest: { ...manageChannelsManifest, apiVersion: 1 },
+    module: manageChannels,
     enabledByDefault: true,
   },
   {

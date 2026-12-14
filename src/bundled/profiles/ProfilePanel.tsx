@@ -678,6 +678,18 @@ function ProfileDetails({
     },
   });
   const canEdit = !!scoped && viewer === pubkey;
+  // Fork (k2alpha, 1.0.17-3): Manage channels with this person chosen.
+  const canAddToChannels =
+    !!scoped && !!viewer && viewer !== pubkey && !knownAgent;
+  const addToChannels = () =>
+    void scoped?.navigation.open({
+      version: 1,
+      kind: "page",
+      pluginId: "k2.manage-channels",
+      pageId: "manage-channels",
+      scope: scoped.scope,
+      route: { version: 1, params: { person: pubkey } },
+    });
   // Settings edits the selected community's profile, so bind it to this one.
   const editProfile = () =>
     void scoped?.navigation.open({
@@ -761,7 +773,7 @@ function ProfileDetails({
             />
             <StatusDisplay session={session} status={userStatus} />
           </div>
-          {(canSetStatus || canMessage || canEdit) && (
+          {(canSetStatus || canMessage || canEdit || canAddToChannels) && (
             <div className={`${hero.actions} ${styles.ownActions}`}>
               {canSetStatus && (
                 <Button
@@ -782,6 +794,15 @@ function ProfileDetails({
                   onClick={() => void openMessage()}
                 >
                   Message
+                </Button>
+              )}
+              {canAddToChannels && (
+                <Button
+                  size="sm"
+                  variant={picture ? "glass" : "subtle"}
+                  onClick={addToChannels}
+                >
+                  Add to channels…
                 </Button>
               )}
               {canEdit && (
