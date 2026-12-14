@@ -15,6 +15,13 @@ import {
   takeDraftVersion,
   withDraftVersion,
 } from "../fork/file-versions/draft-version";
+import { mediaByteLimit } from "../relay/attachment-limits";
+import { DRIVE_MAX_BYTES, DRIVE_TOO_LARGE } from "../fork/drive/drive-format";
+import {
+  DriveConnectError,
+  driveAvailable,
+  uploadToDrive,
+} from "../fork/drive/drive";
 
 export type DraftAttachment = Readonly<{
   id: string;
@@ -30,6 +37,9 @@ export type DraftAttachment = Readonly<{
   transfer?: Readonly<{ sent: number; total: number }> | undefined;
   /** Fork: the earlier file this one replaces; null once the sender chose none. */
   version?: VersionTarget | null | undefined;
+  /** Fork: going to Google Drive (`upload`), or waiting for the sender to
+   * connect Google (`connect`). */
+  drive?: "upload" | "connect" | undefined;
 }>;
 export type AttachmentDraft = {
   snapshot(): readonly DraftAttachment[];
@@ -292,28 +302,61 @@ export function attachmentDraft(
       error: undefined,
       transfer: undefined,
     });
+    const report = (sent: number, total: number) => {
+      if (
+        !combined.aborted &&
+        owner.get(item.id) === task &&
+        Number.isSafeInteger(sent) &&
+        Number.isSafeInteger(total) &&
+        total > 0 &&
+        sent >= 0 &&
+        sent <= total
+      )
+        task.update(item.id, { transfer: { sent, total } });
+    };
+    // Fork: files over Buzz's limits go to the sender's Google Drive, the
+    // original file and never a prepared copy. A file the relay refuses as
+    // too large follows; one already routed skips the relay on retry.
+    const drive = !item.voice && driveAvailable(attachments);
+    const viaDrive = () => {
+      task.update(item.id, {
+        status: "uploading",
+        drive: "upload",
+        version: undefined,
+        transfer: undefined,
+      });
+      return abortable(uploadToDrive(item.file, combined, report), combined);
+    };
     try {
-      const prepared = await (attachments.prepare ?? prepareAttachment)(
-        item.file,
-        combined,
-      );
-      combined.throwIfAborted();
-      task.update(item.id, { status: "uploading" });
-      const result = await abortable(
-        upload(prepared, combined, (sent, total) => {
+      let result: UploadedAttachment;
+      if (
+        drive &&
+        (item.drive ||
+          item.file.size >
+            mediaByteLimit(item.file.type || "application/octet-stream"))
+      )
+        result = await viaDrive();
+      else
+        try {
+          const prepared = await (attachments.prepare ?? prepareAttachment)(
+            item.file,
+            combined,
+          );
+          combined.throwIfAborted();
+          task.update(item.id, { status: "uploading" });
+          result = await abortable(
+            upload(prepared, combined, report),
+            combined,
+          );
+        } catch (error) {
           if (
-            !combined.aborted &&
-            owner.get(item.id) === task &&
-            Number.isSafeInteger(sent) &&
-            Number.isSafeInteger(total) &&
-            total > 0 &&
-            sent >= 0 &&
-            sent <= total
+            !drive ||
+            combined.aborted ||
+            !(error instanceof UploadError && error.code === "size")
           )
-            task.update(item.id, { transfer: { sent, total } });
-        }),
-        combined,
-      );
+            throw error;
+          result = await viaDrive();
+        }
       combined.throwIfAborted();
       const uploaded = item.voice ? { ...result, voice: item.voice } : result;
       task.update(item.id, { status: "ready", uploaded });
@@ -339,6 +382,9 @@ export function attachmentDraft(
           unsupported:
             (error instanceof UploadError && error.code === "type") ||
             undefined,
+          ...(error instanceof DriveConnectError
+            ? { drive: "connect" as const }
+            : {}),
         });
       throw error;
     } finally {
@@ -394,9 +440,13 @@ export function attachmentDraft(
           throw new Error("Invalid voice note attachment");
       }
       if (!session.attachments) throw new UploadError("unavailable");
+      // Fork: files over the relay's ceiling go to Google Drive from disk,
+      // so they count against neither cap below.
+      const drive = driveAvailable(session.attachments);
+      const held = (size: number) => (size <= UPLOAD_MAX_BYTES ? size : 0);
       let retained = [...owners.values()]
         .flatMap((owner) => owner.snapshot())
-        .reduce((sum, item) => sum + item.file.size, 0);
+        .reduce((sum, item) => sum + held(item.file.size), 0);
       const admitted: File[] = [];
       // Reason → the files it left out. Folders share the FOLDER reason and
       // empty files the "" reason.
@@ -411,16 +461,18 @@ export function attachmentDraft(
               ? new Error(
                   `Attach at most ${MAX_ATTACHMENT_FILES} files per message.`,
                 )
-              : file.size > UPLOAD_MAX_BYTES
-                ? new UploadError("size")
-                : retained + file.size > MAX_RETAINED_BYTES
+              : file.size > (drive ? DRIVE_MAX_BYTES : UPLOAD_MAX_BYTES)
+                ? drive
+                  ? new Error(DRIVE_TOO_LARGE)
+                  : new UploadError("size")
+                : retained + held(file.size) > MAX_RETAINED_BYTES
                   ? new Error(
                       "Attachment drafts are full (1,000 MiB). Send or remove some files first.",
                     )
                   : undefined;
         if (!reason) {
           admitted.push(file);
-          retained += file.size;
+          retained += held(file.size);
         } else if (files.length === 1) throw reason;
         else {
           const key = folder ? FOLDER : file.size ? reason.message : "";
@@ -496,7 +548,12 @@ export function attachmentDraft(
           const version = items.find(
             (candidate) => candidate.id === item.id,
           )?.version;
-          uploaded.push(version ? { ...result, supersedes: version } : result);
+          // A Drive file is never a version of a relay file.
+          uploaded.push(
+            version && !result.drive
+              ? { ...result, supersedes: version }
+              : result,
+          );
         }
       } catch (error) {
         // Eager siblings share this send owner. Freeze retryable state before
@@ -521,14 +578,17 @@ export function attachmentDraft(
       pump();
     },
     retry(id: string) {
-      if (!items.some((item) => item.id === id && item.status === "error"))
-        return;
+      const failed = items.find(
+        (item) => item.id === id && item.status === "error",
+      );
+      if (!failed) return;
       replace(id, {
         status: "queued",
         error: undefined,
         transfer: undefined,
         missingEncoder: undefined,
         unsupported: undefined,
+        ...(failed.drive ? { drive: "upload" as const } : {}),
       });
       paused = false;
       pump();

@@ -58,7 +58,8 @@ function gmailCommands(extra: Record<string, (args: never) => unknown> = {}) {
       return { emails: [summary], nextPageToken: null };
     if (command === "gmail_message") return detail;
     if (command === "gmail_attachment") return new Uint8Array([1, 2, 3]).buffer;
-    if (command === "gmail_status") return { connected: true, gmail: true };
+    if (command === "google_status")
+      return { connected: true, gmail: true, drive: true };
     throw new Error(`unexpected ${command}`);
   });
 }
@@ -326,13 +327,14 @@ describe("send by email", () => {
 });
 
 describe("Google account settings", () => {
-  it("says when Gmail needs a reconnect, and says plugins can read mail", async () => {
+  it("says what needs a reconnect, and says plugins can read mail", async () => {
     invoke.mockImplementation(async (command: string) => {
-      if (command === "gmail_status") return { connected: true, gmail: false };
+      if (command === "google_status")
+        return { connected: true, gmail: true, drive: false };
       return undefined;
     });
     const view = render(<GoogleAccountSettings />);
-    await waitFor(() => view.getByText(/Google Meet only/));
+    await waitFor(() => view.getByText(/Connected without Google Drive/));
     expect(
       view.getByText(/plugins installed in Buzz can read your mail/),
     ).toBeTruthy();

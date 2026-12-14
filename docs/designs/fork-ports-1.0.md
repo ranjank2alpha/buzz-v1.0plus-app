@@ -1,6 +1,6 @@
 # Design: fork ports to Buzz 1.0
 
-Approved 20 Nov 2026 (Ranjan Kant). Fork: `ranjank2alpha/buzz-v1.0plus-app`, first build `1.0.5-1` on upstream `v1.0.5` (`f315ef5`). Moved to upstream `v1.0.6` (`be9373d`) as `1.0.6-1` on 21 Nov 2026 with no change to the ports. Moved to upstream `v1.0.11` as `1.0.11-1` on 6 Dec 2026, adding Google Meet (section 3). `1.0.11-2` adds channel order by latest activity (section 4) and Gmail (section 5). Moved to upstream `v1.0.14` (`d802d31`) as `1.0.14-1` on 10 Dec 2026, adding the Apple Silicon macOS build; upstream's web link previews (`buzz.web-previews`, on by default) are kept as upstream ships them, and every build is pinned to K2alpha's relay `k2alpha.communities.buzz.xyz` with an empty allowlist (`BUZZ_BUILD_RELAY_POLICY` in `release.yml`): it always opens there, cannot leave it, and cannot join any other relay. Moved to upstream `v1.0.15` (`91f13c5`) as `1.0.15-1` on 10 Dec 2026 with no change to the ports. Moved to upstream `v1.0.17` as `1.0.17-1` on 12 Dec 2026 with no change to the ports. Equal-activity ties in the channel order keep the store's order again (`1.0.15-1` had broken them to `compareMessages`, which moved rows the timeline had placed), and the "Loading older…" label, garbled since `1.0.11-2`, is restored. Upstream's scheduled messages carry the fork's mention-scope tags, and the earlier-version file picker is hidden while editing a scheduled message.
+Approved 20 Nov 2026 (Ranjan Kant). Fork: `ranjank2alpha/buzz-v1.0plus-app`, first build `1.0.5-1` on upstream `v1.0.5` (`f315ef5`). Moved to upstream `v1.0.6` (`be9373d`) as `1.0.6-1` on 21 Nov 2026 with no change to the ports. Moved to upstream `v1.0.11` as `1.0.11-1` on 6 Dec 2026, adding Google Meet (section 3). `1.0.11-2` adds channel order by latest activity (section 4) and Gmail (section 5). Moved to upstream `v1.0.14` (`d802d31`) as `1.0.14-1` on 10 Dec 2026, adding the Apple Silicon macOS build; upstream's web link previews (`buzz.web-previews`, on by default) are kept as upstream ships them, and every build is pinned to K2alpha's relay `k2alpha.communities.buzz.xyz` with an empty allowlist (`BUZZ_BUILD_RELAY_POLICY` in `release.yml`): it always opens there, cannot leave it, and cannot join any other relay. Moved to upstream `v1.0.15` (`91f13c5`) as `1.0.15-1` on 10 Dec 2026 with no change to the ports. Moved to upstream `v1.0.17` as `1.0.17-1` on 12 Dec 2026 with no change to the ports. Equal-activity ties in the channel order keep the store's order again (`1.0.15-1` had broken them to `compareMessages`, which moved rows the timeline had placed), and the "Loading older…" label, garbled since `1.0.11-2`, is restored. Upstream's scheduled messages carry the fork's mention-scope tags, and the earlier-version file picker is hidden while editing a scheduled message. `1.0.17-2` adds Google Drive for files over Buzz's limits (section 6).
 
 ## Summary
 
@@ -122,6 +122,77 @@ C. Reply by email: Reply-To or From in To, everyone else on the original pre-fil
 - **Post an email here** is offered in channels the person is a member of where uploads are available; a channel that refuses writes shows the relay's refusal on Post.
 - The connected address (for leaving the person out of a reply) comes with `gmail_message` (`me`, from `users/me/profile`).
 
+## 6. Google Drive for files over Buzz's limits
+
+Status: designed 14 Dec 2026 for `1.0.17-2`, revised after EGM review (13 findings, all addressed); decisions at the end.
+
+A file over its Buzz limit (images 50 MiB, GIFs 10 MiB, other files 100 MiB, videos 500 MiB: `mediaByteLimit`), or one the relay refuses as too large, goes to the sender's Google Drive. The message carries a link line instead of an attachment. Everything else uploads to the relay as today.
+
+### What people see
+
+- The file is added to the draft as any file. When Buzz finds it too large, its chip switches to **Google Drive** and shows the Drive upload's progress. No extra click.
+- Sent, the message ends with one line per Drive file: `[<name>](<https://drive.google.com/file/d/<id>/view>) · 192.9 MB · Google Drive`. The `[label](<url>)` form is the existing "no preview" form, so no link card is drawn. Size uses one decimal in MB below 1 GB, one decimal in GB above.
+- Anyone signed in to Google with an account on the sender's Workspace domain can open the link; nobody else. The domain is the connected account's (Drive `about.user.emailAddress`), so nothing is configured per build; a consumer account (`gmail.com`, `googlemail.com`) is refused: "Google Drive upload needs a Google Workspace account."
+- A file going to Drive shows as a file chip, with no thumbnail or player (the link is a Drive web page), and stays one after a restart.
+- Not connected, or connected without Drive: the chip reads "Too large for Buzz. Connect Google Drive to send it." with **Connect Google Drive**, which starts the same Google sign-in Gmail's dialogs use, then retries every such file in that draft. The Google account card in Settings shows Drive as allowed or not, with Reconnect.
+- Over 2 GiB: refused when added: "<name> is over 2 GiB, the largest file Buzz sends through Google Drive."
+- Files land in a **Buzz uploads** folder in the sender's My Drive, created on first use. Deleting a file there breaks its link in Buzz.
+
+### Routing (`attachment-draft.ts`, upstream edits)
+
+- Before preparation, `prepareOne` sends a file straight to Drive when `file.size > mediaByteLimit(file.type)` (an empty type counts as a document). The relay never sees it. This covers the common case: a document over 100 MiB otherwise uploads in full before the relay refuses it.
+- As a fallback, an `UploadError("size")` from preparation or upload (a relay `413`, a lower limit set by the relay's operator) also reroutes, with the original `File`.
+- An item marked `drive` goes straight to Drive on retry. Marking it clears any version choice; `prepareForSend` never adds `supersedes` to a Drive item, and the version picker is not shown for it.
+- Drive is used only where the composer uploads itself: under Tauri, and when the session has no `attachments.prepare` (a detached composer, such as a Huddle window, hands uploads to the main window, which has no Drive path). Elsewhere the limits and messages stay as today.
+- `add` admits files up to 2 GiB where Drive is used, 500 MiB elsewhere. Files over `UPLOAD_MAX_BYTES` are left out of the 1,000 MiB retained-draft cap; they are on disk, not in memory.
+- Other relay refusals (type, duration, resolution, dimensions, codec) are unchanged.
+- Leaving the conversation pauses an upload and it starts again from zero on return, as relay uploads do today; a 2 GiB Drive upload is not resumed across that.
+
+### Message (`attachments.ts`, upstream edits)
+
+- `UploadedAttachment` gains `drive?: true`. `isUploadedAttachment` already accepts extra fields, so a saved draft keeps its Drive file across restarts.
+- `attachmentMessage` writes a Drive item as the link line above and adds no `imeta` tag. Its URL must match `^https://drive\.google\.com/file/d/[A-Za-z0-9_-]{10,200}/view$`, the size a safe integer from 1 to 2 GiB, the name a safe attachment name (escaped as attachment labels are). Every send path builds messages here: normal, reply, background, scheduled, DM, Solo.
+- `NewMessage.tsx` passes the first relay file's URL (not `uploaded[0]`) as the origin. A retry compares Drive files too: `driveEntries` lists them from the descriptors, or from the link lines of a recovered message.
+- The chip and the link line use one size function: MB with one decimal (MiB), GB with one decimal from 1 GiB.
+- Drive files appear among a channel's links, not in the Files panel (which reads `imeta`). Editing a scheduled message that has Drive lines falls back to plain-text editing, as for any message with links after its files; nothing is lost.
+- `session.attachments.release` exists only for detached composers, which never hold Drive items.
+
+### Native (`src-tauri/src/relay/k2_drive.rs`, a child of `relay` so it reuses the upload spool)
+
+| Command | Does |
+| --- | --- |
+| `k2_drive_upload_begin(id, size)` | checks Google is configured, connected and `drive.file` granted (typed error otherwise), size 1 B to 2 GiB, then reserves a spool as `relay_upload_begin` does. Chunks then go through `relay_upload_chunk`; cancel through `relay_upload_cancel` |
+| `k2_drive_upload` (headers: id, name, type, progress channel) | takes the spool; finds or creates the folder; opens a resumable session; sends the file in 4 MiB pieces; shares it; returns `{name, url, type, size, sha256, drive: true}` (URL built from the file id, `sha256` from the spool). Always discards the spool and finishes the upload id, on success, failure and cancel |
+
+- **Spool.** `begin` is split into the size check and `reserve`, so Drive passes its own 2 GiB limit; the relay path is unchanged. A Drive upload holds one of the four shared slots while it runs. Only one sends to Google at a time (a semaphore in `k2_drive_upload`); a second waits, cancellable, until the first ends.
+- **Folder.** `files.list` with `q = mimeType='application/vnd.google-apps.folder' and name='Buzz uploads' and 'root' in parents and trashed=false` (with `drive.file` it sees only this app's files). The id is cached; before each upload the cached folder is read (`fields=trashed`) and dropped if trashed or gone. Lookup and creation run under one async lock, so two first uploads make one folder. The cache is cleared on connect and disconnect.
+- **Upload.** Resumable session (`uploadType=resumable`, metadata name, `mimeType`, parent). Pieces of 4 MiB (a multiple of 256 KiB), each request with its own 300 s timeout and a fresh `access_token()` (a `401` forgets the cached token and retries once, then `reconnect`). After a network error or `5xx`, the session is queried with `Content-Range: bytes */<total>` and resumed from the `Range` it reports (none means zero); up to three tries per piece with 1, 2, 4 s waits. Progress is reported per piece.
+- **Sharing.** Reads `about?fields=user(emailAddress)`; the domain is the part after `@`. Consumer domains (`gmail.com`, `googlemail.com`) are refused. Adds `{role: reader, type: domain, domain, allowFileDiscovery: false}`.
+- **Cancel.** Between pieces, a cancel deletes the session. A cancel or a sharing failure after the file exists deletes the file. Either way nothing unshared is left in Drive.
+- **Errors.** The shared typed error moves to `k2_google_meet.rs` (`GoogleError`; Gmail keeps using it). `reconnect`: 401 after retry, `invalid_grant`. `scope`: Drive not granted, or reason `insufficientPermissions` / `ACCESS_TOKEN_SCOPE_INSUFFICIENT`. 403 is read by `error.errors[0].reason`: `storageQuotaExceeded` "Your Google Drive is full."; `userRateLimitExceeded`, `rateLimitExceeded`, `sharingRateLimitExceeded` retried as above, then "Google Drive is busy. Try again in a minute."; a sharing refusal "Your Google Workspace does not allow sharing this file with your domain." `offline`: Google unreachable after the retries.
+
+### Google connection
+
+- Sign-in adds `https://www.googleapis.com/auth/drive.file` to the three scopes; `include_granted_scopes` stays. People already connected reconnect once.
+- Reconnecting no longer revokes the previous refresh token. With `include_granted_scopes`, old and new tokens share one grant, and revoking either can end both. Only Disconnect revokes. This also fixes Gmail reconnects from Meet-only connections, shipped since `1.0.11-2`.
+- `gmail_status` becomes `google_status`, `{ connected, gmail, drive }` (its capability permission renamed with it); the card and Gmail use it.
+- The Drive API must be enabled on `buzz-fork` before release.
+
+### Tests
+
+- Rust: domain from an address and refusal of consumer domains; `308` `Range` parsing (absent means zero); piece boundaries; 403 reason mapping (scope, quota, rate limit); the 2 GiB size check; spool released on failure.
+- Frontend: a document over 100 MiB goes to Drive without a relay upload; a relay `413` reroutes; an item marked Drive skips the relay on retry and drops its version choice; not-connected shows the connect message and retries after connecting; a detached composer keeps the 500 MiB refusal; `attachmentMessage` writes the line, no `imeta`, refuses a non-Drive URL; New Message with a Drive file first and a relay file second; a Drive video's chip shows no player once uploaded.
+- Live: reconnect an existing Gmail connection and use Gmail and Meet right after (grant not revoked); send the 192.9 MB zip into a test channel; open the link as a second k2alpha.ai account; cancel mid-upload and check nothing is in Drive; disconnect and see the connect message.
+
+### Decided (14 Dec 2026)
+
+A. Automatic: files over the limit, and files the relay refuses as too large.
+B. Anyone at the sender's Workspace domain with the link, set on each file.
+C. A **Buzz uploads** folder in the sender's My Drive.
+D. One link line per file (name, size, Google Drive); no link card.
+E. 2 GiB per file.
+F. The chip explains and connects Google, then resumes. As built, the chip's button starts the Google sign-in itself (as Gmail's dialogs do) instead of opening Settings: the composer has no route to Settings, and connecting in place saves a step. Settings → Google account shows Drive's state and Reconnect.
+
 ## Risks and tests
 
 | Upstream file | Edit |
@@ -137,8 +208,10 @@ C. Reply by email: Reply-To or From in To, everyone else on the original pre-fil
 | `src/features/relay/unread.test.ts` | Appended scope tests |
 | `scripts/candidate-version.mjs`, `src-tauri/tauri.conf.json` | `-N` version suffix; the fork version |
 | `crates/plugin-manager/src/lib.rs` | Files, Google Meet and Gmail manifests in the desktop catalog, on by default |
-| `src-tauri/src/lib.rs`, `build.rs`, `capabilities/default.json`, `src/browser_permissions_tests.rs` | Google Meet and Gmail: modules, commands, their permissions, build-time OAuth client |
+| `src-tauri/src/lib.rs`, `build.rs`, `capabilities/default.json`, `src/browser_permissions_tests.rs` | Google Meet, Gmail and Drive: modules, commands, their permissions, build-time OAuth client |
 | `.github/workflows/release.yml` | Google Meet secrets passed to the build |
+| `src/features/messages/attachment-draft.ts`, `ComposerAttachments.tsx`, `use-draft-attachment-source.ts`, `src/features/relay/attachments.ts`, `native.ts` (`spoolFile` shared), `src/features/direct-messages/NewMessage.tsx`, `docs/buzz-help.md` | Google Drive: routing, Drive chip, link line, New Message origin, help line (since `1.0.17-2`) |
+| `src-tauri/src/relay.rs`, `src-tauri/src/relay/upload_spool.rs` | Google Drive: `mod k2_drive`; spool `begin` split into size check and `reserve` |
 
 - Mutes set in 0.X don't carry over (browser storage vs 1.0's encrypted preference). Users re-mute after moving.
 - The plugin APIs are a preview; plugin code stays thin.

@@ -9,6 +9,10 @@ import {
   supersedesTag,
   type VersionTarget,
 } from "../fork/file-versions/supersedes.ts";
+import {
+  checkDriveAttachment,
+  fileSizeText,
+} from "../fork/drive/drive-format.ts";
 
 import {
   mediaByteLimit,
@@ -28,6 +32,8 @@ export type UploadedAttachment = Readonly<{
   voice?: Readonly<{ duration: number; waveform: readonly number[] }>;
   /** Fork: the earlier file this upload is a new version of. */
   supersedes?: VersionTarget;
+  /** Fork: a file in the sender's Google Drive, sent as a link line. */
+  drive?: true;
 }>;
 /** A descriptor read back from device storage. */
 export function isUploadedAttachment(a: unknown): a is UploadedAttachment {
@@ -361,6 +367,16 @@ export function attachmentMessage(
 ) {
   const tags: string[][] = [];
   const links = attachments.map((item) => {
+    // Fork: a Google Drive file is a link line with no imeta; `[label](<url>)`
+    // asks for no preview card.
+    if (item.drive) {
+      const drive = checkDriveAttachment(item);
+      const link = attachmentMarkdown(attachmentName(drive.name), {
+        url: drive.url,
+        type: "application/octet-stream",
+      });
+      return `${link} · ${fileSizeText(drive.size)} · Google Drive`;
+    }
     if (!origin || typeof item.name !== "string")
       throw new UploadError("invalid");
     const result = validateUploadResult(item, origin, item.size, item.name);

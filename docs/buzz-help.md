@@ -853,5 +853,6 @@ started with, plus `%USERPROFILE%\.local\bin`.
 - DMs hold up to nine people; agents don't count.
 - No one can remove a person from a DM, but anyone in it can remove any agent.
 - 10 attachments per message. Paste long text as a file.
+- Files up to 50 MiB for images, 10 MiB for GIFs, 100 MiB for documents and 500 MiB for videos. In the desktop app, a larger file (up to 2 GiB) goes to your Google Drive and the message links to it; connect Google in Settings → Google account.
 - A canvas holds up to 256 KiB.
 - Agents only see conversations they're in.

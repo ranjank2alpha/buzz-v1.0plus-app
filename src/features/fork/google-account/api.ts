@@ -1,18 +1,23 @@
 import { invoke } from "@tauri-apps/api/core";
 
-/** One Google connection per computer, shared by Google Meet and Gmail
- * (src-tauri/src/k2_google_meet.rs, k2_gmail.rs). */
-export type GoogleStatus = Readonly<{ connected: boolean; gmail: boolean }>;
+/** One Google connection per computer, shared by Google Meet, Gmail and
+ * Google Drive (src-tauri/src/k2_google_meet.rs, k2_gmail.rs,
+ * relay/k2_drive.rs). */
+export type GoogleStatus = Readonly<{
+  connected: boolean;
+  gmail: boolean;
+  drive: boolean;
+}>;
 
 export const google = {
-  status: () => invoke<GoogleStatus>("gmail_status"),
+  status: () => invoke<GoogleStatus>("google_status"),
   connect: () => invoke<void>("google_meet_connect"),
   cancel: () => invoke<void>("google_meet_connect_cancel"),
   disconnect: () => invoke<void>("google_meet_disconnect"),
 };
 
-/** A native failure: `reconnect` (connect Google), `scope` (Gmail not
- * allowed on this connection), `offline`, or anything else. */
+/** A native failure: `reconnect` (connect Google), `scope` (Gmail or Drive
+ * not allowed on this connection), `offline`, or anything else. */
 export type GoogleFailure = Readonly<{
   code: "reconnect" | "scope" | "offline" | "error";
   message: string;

@@ -17,6 +17,9 @@
 //! stored credential records which scopes Google granted, so a connection
 //! made before Gmail (a bare refresh token) still works for Meet.
 //!
+//! Fork (k2alpha, 1.0.17-2): and Google Drive (`relay/k2_drive.rs`), for files
+//! over Buzz's limits, with `drive.file`: Buzz sees only the files it uploads.
+//!
 //! The OAuth client comes from `BUZZ_BUILD_GOOGLE_MEET_CLIENT_ID` (and, for
 //! Google's Desktop-app client type, `_SECRET`) at build time. A build without
 //! them still compiles; the commands answer "not configured for this build".
@@ -36,8 +39,14 @@ const REVOKE_URL: &str = "https://oauth2.googleapis.com/revoke";
 pub(crate) const MEET_SCOPE: &str = "https://www.googleapis.com/auth/meetings.space.created";
 pub(crate) const GMAIL_READ_SCOPE: &str = "https://www.googleapis.com/auth/gmail.readonly";
 pub(crate) const GMAIL_SEND_SCOPE: &str = "https://www.googleapis.com/auth/gmail.send";
+pub(crate) const DRIVE_FILE_SCOPE: &str = "https://www.googleapis.com/auth/drive.file";
 /// Everything one sign-in asks for.
-const SCOPES: [&str; 3] = [MEET_SCOPE, GMAIL_READ_SCOPE, GMAIL_SEND_SCOPE];
+const SCOPES: [&str; 4] = [
+    MEET_SCOPE,
+    GMAIL_READ_SCOPE,
+    GMAIL_SEND_SCOPE,
+    DRIVE_FILE_SCOPE,
+];
 const CALLBACK_OWNER: &str = "k2.google-meet";
 pub(crate) const NOT_CONFIGURED: &str = "Google is not set up for this build of Buzz.";
 const CANCELED: &str = "Google sign-in was canceled.";
@@ -124,6 +133,71 @@ static ACCESS: Mutex<Option<(Zeroizing<String>, std::time::Instant)>> = Mutex::n
 fn forget_access() {
     if let Ok(mut access) = ACCESS.lock() {
         *access = None;
+    }
+}
+
+/// Drops the access token in memory, so the next `access_token` refreshes
+/// it. For a request Google answered 401 although the token had not expired.
+pub(crate) fn forget_access_token() {
+    forget_access();
+}
+
+// ── Typed errors (Gmail, Drive) ──────────────────────────────────────────
+
+/// What the webview needs to tell apart: connect again, allow the scope,
+/// offline, or anything else (shown as it is).
+#[derive(Serialize, Debug, PartialEq)]
+pub(crate) struct GoogleError {
+    code: &'static str,
+    message: String,
+}
+
+impl GoogleError {
+    pub(crate) fn new(code: &'static str, message: impl Into<String>) -> Self {
+        Self {
+            code,
+            message: message.into(),
+        }
+    }
+    pub(crate) fn scope(message: &str) -> Self {
+        Self::new("scope", message)
+    }
+    #[cfg(test)]
+    pub(crate) fn code(&self) -> &'static str {
+        self.code
+    }
+}
+
+impl From<String> for GoogleError {
+    fn from(message: String) -> Self {
+        let code = if message == RECONNECT || message == NOT_CONNECTED {
+            "reconnect"
+        } else if message == OFFLINE {
+            "offline"
+        } else {
+            "error"
+        };
+        Self::new(code, message)
+    }
+}
+impl From<&str> for GoogleError {
+    fn from(message: &str) -> Self {
+        message.to_owned().into()
+    }
+}
+
+pub(crate) const NOT_CONNECTED: &str = "Connect your Google account first.";
+
+/// Google is set up for this build, connected, and `scope` granted; else the
+/// typed reason, with `scope_message` when only the scope is missing.
+pub(crate) fn require_scope(scope: &str, scope_message: &str) -> Result<(), GoogleError> {
+    if !configured() {
+        return Err(NOT_CONFIGURED.into());
+    }
+    match granted_scopes()? {
+        None => Err(NOT_CONNECTED.into()),
+        Some(scopes) if scopes.iter().any(|granted| granted == scope) => Ok(()),
+        Some(_) => Err(GoogleError::scope(scope_message)),
     }
 }
 
@@ -315,7 +389,7 @@ pub(crate) async fn access_token() -> Result<Zeroizing<String>, String> {
         }
     }
     let client_id = client_id().ok_or(NOT_CONFIGURED)?;
-    let mut stored = read_stored()?.ok_or("Connect your Google account first.")?;
+    let mut stored = read_stored()?.ok_or(NOT_CONNECTED)?;
     let refresh = Zeroizing::new(stored.refresh_token.clone());
     let mut pairs = vec![
         ("grant_type", "refresh_token"),
@@ -378,6 +452,36 @@ pub(crate) fn google_meet_status() -> Result<bool, String> {
     Ok(read_stored()?.is_some_and(|stored| stored.has(MEET_SCOPE)))
 }
 
+/// The Google account card's and Gmail's view of the connection.
+#[derive(Serialize, Debug, PartialEq)]
+pub(crate) struct GoogleStatus {
+    connected: bool,
+    gmail: bool,
+    drive: bool,
+}
+
+/// Whether this computer is connected to Google, and which of Gmail and
+/// Drive the connection allows.
+#[tauri::command]
+pub(crate) fn google_status() -> Result<GoogleStatus, GoogleError> {
+    if !configured() {
+        return Err(NOT_CONFIGURED.into());
+    }
+    let scopes = granted_scopes()?;
+    let has = |wanted: &[&str]| {
+        scopes.as_ref().is_some_and(|scopes| {
+            wanted
+                .iter()
+                .all(|scope| scopes.iter().any(|granted| granted == scope))
+        })
+    };
+    Ok(GoogleStatus {
+        connected: scopes.is_some(),
+        gmail: has(&[GMAIL_READ_SCOPE, GMAIL_SEND_SCOPE]),
+        drive: has(&[DRIVE_FILE_SCOPE]),
+    })
+}
+
 /// Opens Google sign-in in the browser and saves the refresh token it yields.
 #[tauri::command]
 pub(crate) async fn google_meet_connect<R: tauri::Runtime>(
@@ -435,7 +539,6 @@ pub(crate) async fn google_meet_connect<R: tauri::Runtime>(
         let refresh = token
             .refresh_token
             .ok_or("Google did not grant offline access. Connect again and approve the request.")?;
-        let previous = read_stored().ok().flatten();
         let scopes = token
             .scope
             .as_deref()
@@ -447,10 +550,10 @@ pub(crate) async fn google_meet_connect<R: tauri::Runtime>(
             scopes,
         })?;
         forget_access();
-        // A replaced connection (an older Meet-only one, say) is ended at Google.
-        if let Some(previous) = previous {
-            revoke(&previous.refresh_token).await;
-        }
+        crate::relay::k2_drive::forget_folder();
+        // The replaced refresh token is not revoked: with
+        // include_granted_scopes it shares one grant with the new token, and
+        // revoking it can end both. Only Disconnect revokes.
         Ok(())
     }
     .await;
@@ -473,6 +576,7 @@ pub(crate) fn google_meet_connect_cancel(
 pub(crate) async fn google_meet_disconnect() -> Result<(), String> {
     let stored = read_stored().ok().flatten();
     forget_access();
+    crate::relay::k2_drive::forget_folder();
     delete_token()?;
     if let Some(stored) = stored {
         revoke(&stored.refresh_token).await;

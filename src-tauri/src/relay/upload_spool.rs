@@ -154,8 +154,13 @@ impl Spools {
         drop(removed);
     }
     pub(super) fn begin(&self, uploads: &Uploads, id: &str, size: usize) -> Result<()> {
-        upload_id(Some(id))?;
         validate_upload_size(size)?;
+        self.reserve(uploads, id, size)
+    }
+    /// `begin` without the relay's size limit; the caller checks its own
+    /// (fork: Google Drive, `relay/k2_drive.rs`).
+    pub(super) fn reserve(&self, uploads: &Uploads, id: &str, size: usize) -> Result<()> {
+        upload_id(Some(id))?;
         let slot = self
             .slots
             .clone()

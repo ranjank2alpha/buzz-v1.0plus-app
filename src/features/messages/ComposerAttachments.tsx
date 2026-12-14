@@ -7,6 +7,8 @@ import { AttachmentDownloadContext } from "./AttachmentDownloadContext";
 import { useConversationPresentation } from "../conversation/ConversationPresentation";
 import { useRef, useState, type ReactNode } from "react";
 import { FfmpegInstall } from "./FfmpegInstall";
+import { DriveConnect } from "../fork/drive/DriveConnect";
+import { fileSizeText } from "../fork/drive/drive-format";
 import { FileTypeIcon } from "./FileTypeIcon";
 import fileIconStyles from "./FileTypeIcon.module.css";
 import { Button } from "../../shared/design-system/ui/Button";
@@ -160,6 +162,12 @@ export function ComposerAttachments({
                     remove={remove}
                     retry={retry}
                     version={version}
+                    // Fork: once Google Drive is connected, every file
+                    // waiting for it retries.
+                    retryDrive={() => {
+                      for (const waiting of items)
+                        if (waiting.drive === "connect") retry?.(waiting.id);
+                    }}
                     preview={(trigger) => {
                       restoreFocus.current = trigger;
                       setSelected(item.id);
@@ -273,8 +281,10 @@ function AttachmentItem({
   media,
   preview,
   version,
+  retryDrive,
 }: {
   version?: ((item: DraftAttachment) => ReactNode) | undefined;
+  retryDrive?: (() => void) | undefined;
   preview(trigger: HTMLButtonElement): void;
   renderers?: ContributionReader<AttachmentRenderer> | undefined;
   media(url: string): string | undefined;
@@ -295,10 +305,7 @@ function AttachmentItem({
   const [shown, setShown] = useState(source);
   const incoming = image && source !== shown ? source : undefined;
   const bytes = item.uploaded?.size ?? item.file.size;
-  const size =
-    bytes < 1024 * 1024
-      ? `${Math.max(1, Math.round(bytes / 1024))} KB`
-      : `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  const size = fileSizeText(bytes);
   const uploadFailed = item.status === "error";
   const encoderInstall =
     uploadFailed && item.missingEncoder ? (
@@ -318,6 +325,13 @@ function AttachmentItem({
     ready: "Ready",
     error: "Upload failed",
   }[item.status];
+  // Fork: a file going to, or in, the sender's Google Drive says so.
+  const drive = !!(item.drive || item.uploaded?.drive);
+  const shownStatus = !drive
+    ? status
+    : item.status === "ready"
+      ? "Google Drive"
+      : "Uploading to Google Drive…";
   // Preparation has no byte total; transfer progress comes from the host.
   const busy =
     item.status === "queued" ||
@@ -474,10 +488,10 @@ function AttachmentItem({
           aria-atomic="true"
         >
           <span className="sr-only">{item.file.name}: </span>
-          {uploadFailed ? size : `${size} · ${status}`}
+          {uploadFailed ? size : `${size} · ${shownStatus}`}
         </span>
         {failed && <span className="sr-only">Preview unavailable</span>}
-        {!uploadFailed && !image && !video && version?.(item)}
+        {!uploadFailed && !image && !video && !drive && version?.(item)}
       </div>
       {encoderInstall ??
         (uploadFailed && (
@@ -493,21 +507,29 @@ function AttachmentItem({
       >
         {uploadFailed && !encoderInstall ? (
           <>
-            {/* The relay would refuse the same bytes again. */}
-            {!item.unsupported && (
-              <Button
-                size="sm"
+            {item.drive === "connect" && retryDrive ? (
+              <DriveConnect
+                name={item.file.name}
                 disabled={disabled || !retry}
-                aria-label={`Retry ${item.file.name}`}
-                onClick={(event) => {
-                  // Retry replaces this control. Hand off only focus that it owns.
-                  if (document.activeElement === event.currentTarget)
-                    previewButton.current?.focus();
-                  retry?.(item.id);
-                }}
-              >
-                Retry
-              </Button>
+                onConnected={retryDrive}
+              />
+            ) : (
+              /* The relay would refuse the same bytes again. */
+              !item.unsupported && (
+                <Button
+                  size="sm"
+                  disabled={disabled || !retry}
+                  aria-label={`Retry ${item.file.name}`}
+                  onClick={(event) => {
+                    // Retry replaces this control. Hand off only focus that it owns.
+                    if (document.activeElement === event.currentTarget)
+                      previewButton.current?.focus();
+                    retry?.(item.id);
+                  }}
+                >
+                  Retry
+                </Button>
+              )
             )}
             <Button
               size="sm"

@@ -9,8 +9,8 @@
 use crate::federated_identity::FederatedIdentity;
 use crate::identity::IdentityHost;
 use crate::k2_google_meet::{
-    access_token, configured, granted_scopes, GMAIL_READ_SCOPE, GMAIL_SEND_SCOPE, NOT_CONFIGURED,
-    OFFLINE, RECONNECT,
+    access_token, require_scope, GoogleError, GMAIL_READ_SCOPE, GMAIL_SEND_SCOPE, OFFLINE,
+    RECONNECT,
 };
 use base64::{
     engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD},
@@ -31,55 +31,10 @@ const SCOPE_MESSAGE: &str = "Gmail is not allowed on this Google connection. Rec
 
 // ── Errors ───────────────────────────────────────────────────────────────
 
-/// What the plugin needs to tell apart: connect again, allow Gmail, offline,
-/// or anything else (shown as it is).
-#[derive(Serialize, Debug, PartialEq)]
-pub(crate) struct GmailError {
-    code: &'static str,
-    message: String,
-}
-
-impl GmailError {
-    fn new(code: &'static str, message: impl Into<String>) -> Self {
-        Self {
-            code,
-            message: message.into(),
-        }
-    }
-    fn scope() -> Self {
-        Self::new("scope", SCOPE_MESSAGE)
-    }
-}
-
-impl From<String> for GmailError {
-    fn from(message: String) -> Self {
-        let code = if message == RECONNECT || message == "Connect your Google account first." {
-            "reconnect"
-        } else if message == OFFLINE {
-            "offline"
-        } else {
-            "error"
-        };
-        Self::new(code, message)
-    }
-}
-impl From<&str> for GmailError {
-    fn from(message: &str) -> Self {
-        message.to_owned().into()
-    }
-}
-
-type Result<T> = std::result::Result<T, GmailError>;
+type Result<T> = std::result::Result<T, GoogleError>;
 
 fn require(scope: &str) -> Result<()> {
-    if !configured() {
-        return Err(NOT_CONFIGURED.into());
-    }
-    match granted_scopes()? {
-        None => Err("Connect your Google account first.".into()),
-        Some(scopes) if scopes.iter().any(|granted| granted == scope) => Ok(()),
-        Some(_) => Err(GmailError::scope()),
-    }
+    require_scope(scope, SCOPE_MESSAGE)
 }
 
 // ── Gmail's JSON ─────────────────────────────────────────────────────────
@@ -186,13 +141,6 @@ pub(crate) struct EmailDetail {
     html: Option<String>,
     /// The connected account's own address, so a reply leaves it out.
     me: String,
-}
-
-#[derive(Serialize, Debug, PartialEq)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct GmailStatus {
-    connected: bool,
-    gmail: bool,
 }
 
 #[derive(Serialize, Debug, PartialEq)]
@@ -635,16 +583,16 @@ async fn gmail(request: reqwest::RequestBuilder) -> Result<String> {
         .bearer_auth(token.as_str())
         .send()
         .await
-        .map_err(|_| GmailError::from(OFFLINE))?;
+        .map_err(|_| GoogleError::from(OFFLINE))?;
     let status = response.status();
     let body = response
         .text()
         .await
-        .map_err(|_| GmailError::from(OFFLINE))?;
+        .map_err(|_| GoogleError::from(OFFLINE))?;
     match status.as_u16() {
         200..=299 => Ok(body),
         401 => Err(RECONNECT.into()),
-        403 => Err(GmailError::scope()),
+        403 => Err(GoogleError::scope(SCOPE_MESSAGE)),
         404 => Err("That email is no longer in your Gmail.".into()),
         429 => Err("Gmail is busy. Try again in a minute.".into()),
         _ => Err("Gmail could not do that. Try again.".into()),
@@ -672,28 +620,11 @@ async fn get_attachment(message: &str, attachment: &str) -> Result<Vec<u8>> {
     )))
     .await?;
     let parsed: AttachmentBody = serde_json::from_str(&body)
-        .map_err(|_| GmailError::from("Gmail sent an unexpected reply."))?;
+        .map_err(|_| GoogleError::from("Gmail sent an unexpected reply."))?;
     decode_base64url(&parsed.data).ok_or_else(|| "Gmail sent a damaged attachment.".into())
 }
 
 // ── Commands ─────────────────────────────────────────────────────────────
-
-/// Whether this computer is connected to Google, and with Gmail allowed.
-#[tauri::command]
-pub(crate) fn gmail_status() -> Result<GmailStatus> {
-    if !configured() {
-        return Err(NOT_CONFIGURED.into());
-    }
-    let scopes = granted_scopes()?;
-    Ok(GmailStatus {
-        connected: scopes.is_some(),
-        gmail: scopes.is_some_and(|scopes| {
-            [GMAIL_READ_SCOPE, GMAIL_SEND_SCOPE]
-                .iter()
-                .all(|scope| scopes.iter().any(|granted| granted == scope))
-        }),
-    })
-}
 
 /// Up to twenty emails matching a Gmail search, newest first, without bodies.
 #[tauri::command]
@@ -707,7 +638,7 @@ pub(crate) async fn gmail_search(query: String, page_token: Option<String>) -> R
         request = request.query(&[("pageToken", token)]);
     }
     let list: ListResponse = serde_json::from_str(&gmail(request).await?)
-        .map_err(|_| GmailError::from("Gmail sent an unexpected reply."))?;
+        .map_err(|_| GoogleError::from("Gmail sent an unexpected reply."))?;
     let fields = format!(
         "id,threadId,snippet,internalDate,payload({})",
         part_fields(5)
@@ -848,7 +779,7 @@ pub(crate) async fn gmail_send<R: tauri::Runtime>(
         )
         .await
         .map_err(|error| {
-            GmailError::from(if error == "too large" {
+            GoogleError::from(if error == "too large" {
                 format!(
                     "The files come to more than {}, Gmail's limit.",
                     megabytes(MAX_FILES_BYTES)
@@ -930,7 +861,8 @@ pub(crate) async fn gmail_send<R: tauri::Runtime>(
     }
 
     let mut boundary = [0u8; 12];
-    getrandom::fill(&mut boundary).map_err(|_| GmailError::from("Could not prepare the email."))?;
+    getrandom::fill(&mut boundary)
+        .map_err(|_| GoogleError::from("Could not prepare the email."))?;
     let boundary = format!("k2-{}", hex_string(&boundary));
     let mime = build_mime(
         &Outgoing {
@@ -965,7 +897,7 @@ pub(crate) async fn gmail_send<R: tauri::Runtime>(
         )
         .await?,
     )
-    .map_err(|_| GmailError::from("Gmail sent an unexpected reply."))?;
+    .map_err(|_| GoogleError::from("Gmail sent an unexpected reply."))?;
     Ok(Some(Sent {
         id: sent.id,
         thread_id: Some(sent.thread_id).filter(|id| !id.is_empty()),
@@ -1157,10 +1089,10 @@ mod tests {
 
     #[test]
     fn errors_are_typed() {
-        assert_eq!(GmailError::from(RECONNECT).code, "reconnect");
-        assert_eq!(GmailError::from(OFFLINE).code, "offline");
-        assert_eq!(GmailError::from("Something else").code, "error");
-        assert_eq!(GmailError::scope().code, "scope");
+        assert_eq!(GoogleError::from(RECONNECT).code(), "reconnect");
+        assert_eq!(GoogleError::from(OFFLINE).code(), "offline");
+        assert_eq!(GoogleError::from("Something else").code(), "error");
+        assert_eq!(GoogleError::scope(SCOPE_MESSAGE).code(), "scope");
     }
 
     #[test]

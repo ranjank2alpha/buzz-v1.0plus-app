@@ -27,6 +27,9 @@ export function useDraftAttachmentSource(
 
 export function draftAttachmentMedia(item: DraftAttachment) {
   const type = item.uploaded?.type || item.file.type || "";
+  // Fork: a Google Drive file is a link to a web page, never a preview.
+  if (item.drive || item.uploaded?.drive)
+    return { type, image: false, video: false };
   const image =
     /^image\/(png|jpeg|gif|webp)$/.test(type) ||
     (!item.uploaded && /\.(png|jpe?g|gif|webp)$/i.test(item.file.name));

@@ -41,6 +41,8 @@ mod reminders;
 pub(crate) use reminders::{relay_decode_reminders, relay_sign_reminder};
 mod scheduled;
 mod upload_spool;
+// Fork (k2alpha): Google Drive for files over Buzz's limits.
+pub(crate) mod k2_drive;
 pub(crate) use upload_spool::Spools;
 mod media_stream;
 pub(crate) use media_stream::{media_stream_base, MediaStream};

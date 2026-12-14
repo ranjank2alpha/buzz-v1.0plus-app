@@ -23,6 +23,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { attachmentMessage } from "../relay/attachments";
+import { driveEntries } from "../fork/drive/drive-format";
 import type { OutgoingEvent } from "../relay/outbox";
 import type { RelaySession } from "../relay/session";
 import type { ConversationExtensions } from "../conversation/contracts";
@@ -163,7 +164,11 @@ function recovered(operations: readonly OutgoingEvent[], viewer?: string) {
         : {}),
     recipients: keyFor(people),
     draft: mentionDraft(value.draft),
-    attachments: item.event.tags.filter(([name]) => name === "imeta"),
+    // Fork: Google Drive files are link lines, compared alongside imeta.
+    attachments: [
+      ...item.event.tags.filter(([name]) => name === "imeta"),
+      ...driveEntries(item.event.content),
+    ],
     people,
   };
 }
@@ -539,11 +544,16 @@ export function NewMessage({
       setBusy("sending");
       // Compare the complete published metadata; messages.send still validates
       // every upload against the actual community origin.
-      const attachments = attachmentMessage(
-        "",
-        uploaded,
-        uploaded[0]?.url,
-      ).tags;
+      // Fork: the origin is a relay file's (a Drive file's link is not), and
+      // Drive files, which write no tags, are compared too.
+      const attachments = [
+        ...attachmentMessage(
+          "",
+          uploaded,
+          uploaded.find((file) => !file.drive)?.url,
+        ).tags,
+        ...driveEntries(uploaded),
+      ];
       if (current && session.directMessages.delivery(current.id) === "failed")
         validateAgents();
       if (

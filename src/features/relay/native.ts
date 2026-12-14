@@ -253,6 +253,27 @@ export async function nativeMediaUsage(community: string) {
 
 /** Bounded IPC chunks; native code spools, hashes, signs and streams to `PUT /upload`.
  * Aborting settles at once and tells native code to drop the request. */
+/** Sends a file into the host spool reserved under `id`. Fork: Google Drive
+ * uploads (`fork/drive`) spool through this too. */
+export async function spoolFile(id: string, file: File, signal: AbortSignal) {
+  signal.throwIfAborted();
+  // Acknowledgement supplies backpressure on every platform, including
+  // WebKit's JSON IPC fallback. Never read the complete File into JS.
+  const chunkSize = 64 * 1024;
+  for (let offset = 0; offset < file.size; offset += chunkSize) {
+    signal.throwIfAborted();
+    const bytes = await file.slice(offset, offset + chunkSize).arrayBuffer();
+    signal.throwIfAborted();
+    await invoke("relay_upload_chunk", bytes, {
+      headers: {
+        "x-buzz-upload-id": id,
+        "x-buzz-upload-offset": String(offset),
+      },
+    });
+  }
+  signal.throwIfAborted();
+}
+
 async function nativeUpload(
   origin: string,
   file: File,
@@ -274,24 +295,7 @@ async function nativeUpload(
   try {
     const send = async () => {
       await invoke("relay_upload_begin", { id, size: file.size });
-      signal.throwIfAborted();
-      // Acknowledgement supplies backpressure on every platform, including
-      // WebKit's JSON IPC fallback. Never read the complete File into JS.
-      const chunkSize = 64 * 1024;
-      for (let offset = 0; offset < file.size; offset += chunkSize) {
-        signal.throwIfAborted();
-        const bytes = await file
-          .slice(offset, offset + chunkSize)
-          .arrayBuffer();
-        signal.throwIfAborted();
-        await invoke("relay_upload_chunk", bytes, {
-          headers: {
-            "x-buzz-upload-id": id,
-            "x-buzz-upload-offset": String(offset),
-          },
-        });
-      }
-      signal.throwIfAborted();
+      await spoolFile(id, file, signal);
       return invoke<{
         status: number;
         headers: Record<string, string>;
