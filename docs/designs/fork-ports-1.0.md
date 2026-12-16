@@ -1,6 +1,6 @@
 # Design: fork ports to Buzz 1.0
 
-Approved 20 Nov 2026 (Ranjan Kant). Fork: `ranjank2alpha/buzz-v1.0plus-app`, first build `1.0.5-1` on upstream `v1.0.5` (`f315ef5`). Moved to upstream `v1.0.6` (`be9373d`) as `1.0.6-1` on 21 Nov 2026 with no change to the ports. Moved to upstream `v1.0.11` as `1.0.11-1` on 6 Dec 2026, adding Google Meet (section 3). `1.0.11-2` adds channel order by latest activity (section 4) and Gmail (section 5). Moved to upstream `v1.0.14` (`d802d31`) as `1.0.14-1` on 10 Dec 2026, adding the Apple Silicon macOS build; upstream's web link previews (`buzz.web-previews`, on by default) are kept as upstream ships them, and every build is pinned to K2alpha's relay `k2alpha.communities.buzz.xyz` with an empty allowlist (`BUZZ_BUILD_RELAY_POLICY` in `release.yml`): it always opens there, cannot leave it, and cannot join any other relay. Moved to upstream `v1.0.15` (`91f13c5`) as `1.0.15-1` on 10 Dec 2026 with no change to the ports. Moved to upstream `v1.0.17` as `1.0.17-1` on 12 Dec 2026 with no change to the ports. Equal-activity ties in the channel order keep the store's order again (`1.0.15-1` had broken them to `compareMessages`, which moved rows the timeline had placed), and the "Loading older…" label, garbled since `1.0.11-2`, is restored. Upstream's scheduled messages carry the fork's mention-scope tags, and the earlier-version file picker is hidden while editing a scheduled message. `1.0.17-2` adds Google Drive for files over Buzz's limits (section 6). `1.0.17-3` adds Team versions (section 7) and Manage channels (section 8).
+Approved 20 Nov 2026 (Ranjan Kant). Fork: `ranjank2alpha/buzz-v1.0plus-app`, first build `1.0.5-1` on upstream `v1.0.5` (`f315ef5`). Moved to upstream `v1.0.6` (`be9373d`) as `1.0.6-1` on 21 Nov 2026 with no change to the ports. Moved to upstream `v1.0.11` as `1.0.11-1` on 6 Dec 2026, adding Google Meet (section 3). `1.0.11-2` adds channel order by latest activity (section 4) and Gmail (section 5). Moved to upstream `v1.0.14` (`d802d31`) as `1.0.14-1` on 10 Dec 2026, adding the Apple Silicon macOS build; upstream's web link previews (`buzz.web-previews`, on by default) are kept as upstream ships them, and every build is pinned to K2alpha's relay `k2alpha.communities.buzz.xyz` with an empty allowlist (`BUZZ_BUILD_RELAY_POLICY` in `release.yml`): it always opens there, cannot leave it, and cannot join any other relay. Moved to upstream `v1.0.15` (`91f13c5`) as `1.0.15-1` on 10 Dec 2026 with no change to the ports. Moved to upstream `v1.0.17` as `1.0.17-1` on 12 Dec 2026 with no change to the ports. Equal-activity ties in the channel order keep the store's order again (`1.0.15-1` had broken them to `compareMessages`, which moved rows the timeline had placed), and the "Loading older…" label, garbled since `1.0.11-2`, is restored. Upstream's scheduled messages carry the fork's mention-scope tags, and the earlier-version file picker is hidden while editing a scheduled message. `1.0.17-2` adds Google Drive for files over Buzz's limits (section 6). `1.0.17-3` (built, not released) added Team versions (section 7) and Manage channels (section 8). Moved to upstream `v1.0.19` as `1.0.19-1` on 16 Dec 2026, carrying everything in `1.0.17-3`.
 
 ## Summary
 
@@ -195,7 +195,7 @@ F. The chip explains and connects Google, then resumes. As built, the chip's but
 
 ## 7. Team versions
 
-Status: designed 14 Dec 2026 for `1.0.17-3`, revised after EGM review (11 findings, all addressed); decisions at the end of section 8.
+Status: designed 14 Dec 2026, shipped in `1.0.19-1`, revised after EGM review (11 findings, all addressed); decisions at the end of section 8.
 
 Each person's Buzz tells one person, set at build time, which version it runs. Only that person can read the reports, and only their app shows the **Team versions** page.
 
@@ -219,7 +219,7 @@ Each person's Buzz tells one person, set at build time, which version it runs. O
 
 ## 8. Manage channels
 
-Status: designed 14 Dec 2026 for `1.0.17-3`.
+Status: designed 14 Dec 2026, shipped in `1.0.19-1`.
 
 One page for adding people to several channels, and for making several channels private or public. Each change is the existing single-channel operation, run once per channel, so the relay's permission checks are unchanged.
 
@@ -270,7 +270,7 @@ G. One confirmation listing the channels; per-channel results with Retry failed.
 | `.github/workflows/release.yml` | Google Meet secrets and the version report recipient passed to the build |
 | `src/features/messages/attachment-draft.ts`, `ComposerAttachments.tsx`, `use-draft-attachment-source.ts`, `src/features/relay/attachments.ts`, `native.ts` (`spoolFile` shared), `src/features/direct-messages/NewMessage.tsx`, `docs/buzz-help.md` | Google Drive: routing, Drive chip, link line, New Message origin, help line (since `1.0.17-2`) |
 | `src-tauri/src/relay.rs`, `src-tauri/src/relay/upload_spool.rs` | Google Drive: `mod k2_drive`; spool `begin` split into size check and `reserve` |
-| `src/features/relay/session.ts` | `k2PublishEnvelope`: one viewer-signed kind 1059 on the live socket (since `1.0.17-3`) |
+| `src/features/relay/session.ts` | `k2PublishEnvelope`: one viewer-signed kind 1059 on the live socket (since `1.0.19-1`) |
 | `src-tauri/src/identity.rs` | `mod k2_versions` (version reports sealed and opened with the identity key) |
 | `src/bundled/profiles/ProfilePanel.tsx` | **Add to channels…** |
 | `src/app/pages.integration.test.mjs` | Checks only the agent activity plugin's accessories (the Files plugin adds its own) |

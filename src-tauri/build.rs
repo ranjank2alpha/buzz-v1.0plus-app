@@ -50,7 +50,7 @@ fn main() {
     configure_federated_identity();
     configure_enterprise_auth();
     configure_google_meet();
-    // Fork (k2alpha, 1.0.17-3): who receives version reports (k2_versions.rs).
+    // Fork (k2alpha, 1.0.19-1): who receives version reports (k2_versions.rs).
     println!("cargo:rerun-if-env-changed=BUZZ_BUILD_VERSION_REPORT_TO");
     // Release builds enable the updater only when both values are supplied; its
     // `plugins.updater` config comes from the same values via `tauri build --config`.
@@ -147,6 +147,8 @@ fn main() {
             "federated_identity_cancel_sign_in",
             "federated_identity_sign_in_link",
             "federated_identity_sign_out",
+            "federated_identity_relink_candidates",
+            "federated_identity_relink_agents",
             "credential_pair_answer",
             "credential_pair_prompt",
             "credential_pairings_list",
@@ -217,6 +219,7 @@ fn main() {
             "media_lift_subject",
             "media_lift_subject_supported",
             "clipboard_write_text",
+            "clipboard_read_pasted_image",
             "draft_diagnostics_save",
             "web_inspector",
             "get_build_identity",

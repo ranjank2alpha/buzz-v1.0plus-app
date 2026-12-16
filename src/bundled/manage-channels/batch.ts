@@ -4,7 +4,7 @@ import type { ChannelDetailsCapability } from "../../features/relay/channel-deta
 import { canAddMembers } from "../../features/channel-members/members";
 import { generalAccessPolicy } from "../../features/channels/general-access";
 
-/** Fork (k2alpha, 1.0.17-3): bulk channel changes, each the existing
+/** Fork (k2alpha, 1.0.19-1): bulk channel changes, each the existing
  * single-channel operation run once per channel (design section 8). */
 
 export type Action = "add" | "private" | "public";

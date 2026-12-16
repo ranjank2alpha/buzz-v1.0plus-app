@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import type { DraftAttachment } from "./attachment-draft";
+import { isConvertedAudio } from "../relay/video-preparation";
 
 /** Each mounted preview owns its local URL; uploaded metadata is authoritative. */
 export function useDraftAttachmentSource(
@@ -26,7 +27,11 @@ export function useDraftAttachmentSource(
 }
 
 export function draftAttachmentMedia(item: DraftAttachment) {
-  const type = item.uploaded?.type || item.file.type || "";
+  const uploadedType = item.uploaded?.type || item.file.type || "";
+  // Converted audio uploads as video/mp4; preview it as the audio it is.
+  const type = isConvertedAudio(item.uploaded?.type, item.uploaded?.name)
+    ? "audio/mp4"
+    : uploadedType;
   // Fork: a Google Drive file is a link to a web page, never a preview.
   if (item.drive || item.uploaded?.drive)
     return { type, image: false, video: false };

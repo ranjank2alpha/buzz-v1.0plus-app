@@ -2,6 +2,7 @@
 import type { ComponentType, ReactElement, ReactNode, Ref } from "react";
 import type { Contribution, MatchOrder } from "../../plugins/contributions";
 import type { VoiceRecording } from "../relay/voice-media";
+import type { MediaSize } from "../relay/transport";
 import type { Attachment, ChannelMessage } from "../relay/contracts";
 import type { RelaySession } from "../relay/session";
 import type { PageNavigation } from "../navigation/service";
@@ -104,13 +105,44 @@ export type FileCardProps = Readonly<{
   onOpenLink(url: string): boolean;
   onPreview?: (() => void) | undefined;
   typeLabel?: string | undefined;
+  /** One more button on a card with `onPreview`, before Download, drawn
+   * like it, such as Copy or Show files. The renderer decides when it shows
+   * and what it does. Hosts without `FileCardComponent.supportsAction`
+   * leave it out. */
+  action?: FileCardAction | undefined;
 }>;
+export type FileCardAction = Readonly<{
+  /** The button's accessible name and tooltip. It never changes. */
+  label: string;
+  icon: ReactElement;
+}> &
+  (
+    | Readonly<{ onClick(): void; copy?: undefined }>
+    | Readonly<{
+        /** The text to copy. The host writes it and confirms it, as every
+         * host copy button does: a check and a "Copied" announcement for
+         * 1.5 seconds, or an error toast when this rejects, resolves to
+         * anything but a string, or the write fails. The button stays
+         * disabled until the promise settles, so one that never settles
+         * leaves it that way. A copy that finishes after the card is gone,
+         * after any newer copy in Buzz, or after Buzz lost focus, is dropped. */
+        copy(): string | Promise<string>;
+        onClick?: undefined;
+      }>
+  );
+/** The host's file card, as attachment renderers receive it. */
+export type FileCardComponent = ComponentType<FileCardProps> &
+  Readonly<{
+    /** Draws `FileCardProps.action`. Older hosts lack it and ignore the
+     * prop, so a renderer checks it before relying on its action. */
+    supportsAction?: true;
+  }>;
 export type AttachmentRendererProps = Readonly<{
   attachment: Attachment;
   source: string;
   placement?: "message" | "composer";
   message?: ChannelMessage | undefined;
-  FileCard?: ComponentType<FileCardProps> | undefined;
+  FileCard?: FileCardComponent | undefined;
   onRemove?: (() => void) | undefined;
   /** The slot the host draws the card in, present only when its renderer
    * sets `rail` and the card sits in a message's preview rail, as
@@ -165,7 +197,8 @@ export type InlineRenderer = Readonly<{
     TargetOpener & {
       text: string;
       content: InlineContent;
-      media(url: string): string | undefined;
+      /** `size` asks a relay image for a smaller variant (see `MediaSize`). */
+      media(url: string, size?: MediaSize): string | undefined;
     }
   >;
 }>;
@@ -218,10 +251,17 @@ export type LinkPreviewProps = Readonly<{
   /** The slot the host draws the card in, present only when its renderer
    * sets `rail`, and only a size the renderer's `sizes` declared for the
    * link. `small` is 58px tall at the default text size, scaling with it,
-   * and at most 24rem wide, narrowing with the column: a 40px tile, a
-   * one-line title and one caption line, as `ui.SmallCard` draws them.
+   * and at most 24rem wide, narrowing with the column: an optional 40px
+   * tile, a one-line title and one caption line, as `ui.SmallCard` draws
+   * them.
    * `large` is 15rem tall and as wide as the declared aspect, narrowed to
-   * the column. Absent on hosts that predate it. */
+   * the column.
+   * In a sent message, a card alone in its row widens up to 40rem, narrowed
+   * the same way, at the same height: a `ui.SmallCard` to fit its text, so
+   * its width can change as the text loads, and a large card to the full
+   * 40rem, so fill it, cropping rather than letterboxing. A small card that
+   * draws itself keeps the 24rem slot. Drafts in the composer keep these
+   * sizes. Absent on hosts that predate it. */
   size?: "small" | "large" | undefined;
 }>;
 /** What a link's card can draw, from `LinkPreviewRenderer.sizes`. */
@@ -416,8 +456,13 @@ export type MessageActionGroup = "primary" | "share" | "more";
 export type MessageAction = Readonly<{
   id: string;
   title: string;
-  icon?: ComponentType;
+  /** Gets `pressed` when the action is a toggle, to draw its on state. */
+  icon?: ComponentType<{ pressed?: boolean | undefined }>;
   matches(message: ChannelMessage, session: RelaySession): boolean;
+  /** Makes the action a toggle, such as Save: the host shows its toolbar
+   * button pressed and its menu entry checked while this answers true, keeps
+   * `title` as the name, and reads it again on `subscribe`. */
+  pressed?: (message: ChannelMessage, session: RelaySession) => boolean;
   /** Notifies rendered rows when `matches` may give a different answer for an
    * already visible message, such as after an asynchronous check settles. */
   subscribe?: (listener: () => void) => () => void;
@@ -487,13 +532,14 @@ export type GutterMark = Readonly<{
   id: string;
   title: string;
   matches(message: ChannelMessage): boolean;
-  /** The host draws the kind badge on single marks and in hover rows. */
+  /** The host draws the kind badge on single marks, in hover rows and on the
+   * message's thread-title line. */
   badge: ComponentType<{ className?: string }>;
-  /** Opens a matching thread from a click on a single mark, a hover-card row,
-   * or a title line in the expanded tray. Return true after opening the
-   * destination. Other results expand a single mark (Command/Control-click
-   * opens the host thread) and open the host thread elsewhere. Reply and the
-   * reply count still open the host thread. */
+  /** Opens a matching thread from a hover-card row, a title line in the
+   * expanded tray, or a Command/Control-click on a single mark. A plain click
+   * or Enter on any mark expands it. Return true after opening the
+   * destination; other results open the host thread. Reply and the reply
+   * count still open the host thread. */
   open?(message: ChannelMessage): boolean;
 }>;
 
@@ -519,7 +565,7 @@ export type ConversationExtensions = Readonly<{
   composerDefaults?: ContributionReader<ComposerDefault>;
 }>;
 /** Who a conversation's top-level composer starts addressed to, such as the
- * agent that leads a channel. While the composer holds nothing the viewer
+ * agent a channel is assigned to. While the composer holds nothing the viewer
  * typed, edited or attached, Buzz tags this recipient instead of the agents
  * the viewer's latest top-level message notified, and tags it again after a
  * send that left the next message addressed to no one. Until the viewer
@@ -780,7 +826,7 @@ export type ComposerCompletion = Readonly<{
 export type PageTabTarget = {
   channelId: string;
   threadId?: string;
-  /** Invocation branch within threadId, for a page-owned task conversation. */
+  /** Invocation branch within threadId, for a page-owned conversation. */
   subthreadId?: string;
   messageId?: string;
   unreadSince?: number;
@@ -795,6 +841,8 @@ export type WorkspaceSlots = Readonly<{
   aside?: true;
   replyHold?: true;
   composerDefault?: true;
+  /** The workspace's `ref` takes a `ConversationWorkspaceHandle`. */
+  openMessage?: true;
 }>;
 /** The ordinary Solo New chat editor in a plugin-owned page. */
 export type NewChatProps = Readonly<{
@@ -806,8 +854,35 @@ export type NewChatProps = Readonly<{
     requestedWorkspaceId?: string | undefined;
   }): void;
 }>;
+/** A message a page shows from its workspace, as a conversation link names
+ * it: `threadRootId` is a hint, and without it `messageId` reads as its
+ * thread's root until the thread finds the real one. */
+export type WorkspaceMessageTarget = {
+  channelId: string;
+  messageId: string;
+  threadRootId?: string;
+};
+/** What a page can ask of its mounted workspace through `ref`. */
+export type ConversationWorkspaceHandle = {
+  /** Shows the message's thread where the viewer's thread setting puts
+   * threads opened in the workspace: under Inline, in a sheet over the main
+   * composer, which leaves the page as it was when it closes; otherwise, or
+   * when a tab already shows the thread, in a side-pane tab. The thread may
+   * belong to another conversation the viewer can read. False when the
+   * workspace can't show it: unmounted, or the viewer can't read that
+   * conversation. */
+  openMessage(target: WorkspaceMessageTarget): boolean;
+  /** Closes the workspace's inline thread sheet, if one is open, so a
+   * control in it that moves the reader to the page underneath, such as a
+   * card the page also shows, can reveal it. Unlike ✕, it leaves focus to
+   * the page. Side-pane tabs stay. */
+  closeMessage(): void;
+};
 /** A page-owned conversation with the host's reader, composer, and side pane. */
 export type ConversationWorkspaceProps = {
+  /** Set when `workspaceSlots.openMessage` is true; older hosts leave it
+   * unset. */
+  ref?: Ref<ConversationWorkspaceHandle> | undefined;
   id: string;
   session: RelaySession;
   scope: string;
@@ -870,7 +945,7 @@ export type ConversationWorkspaceProps = {
   replyHold?: boolean;
   /** Who the workspace's main composer, in the thread or channel that
    * `target` names, starts addressed to: a pubkey, such as the agent working
-   * on the page's task. It is treated like a `ComposerDefault`, ahead of any
+   * on the page's subject. It is treated like a `ComposerDefault`, ahead of any
    * plugin's: the composer tags it while it holds nothing the viewer typed,
    * edited or attached, follows a changed value, and tags it again after a
    * send that addressed no one. A saved draft keeps its own recipients.

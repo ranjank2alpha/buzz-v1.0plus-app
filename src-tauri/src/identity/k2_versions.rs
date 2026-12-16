@@ -1,4 +1,4 @@
-//! Fork (k2alpha, 1.0.17-3): version reports, sealed and opened with this
+//! Fork (k2alpha, 1.0.19-1): version reports, sealed and opened with this
 //! identity's key (design: docs/designs/fork-ports-1.0.md, section 7).
 //!
 //! A report is one kind 1059 event to one recipient: signed by this identity,

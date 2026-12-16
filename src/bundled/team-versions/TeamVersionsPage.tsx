@@ -27,7 +27,7 @@ type Loaded = Readonly<{
 const noSubscribe = () => () => {};
 const noAgents = () => undefined;
 
-/** Fork (k2alpha, 1.0.17-3): which Buzz version each person runs, read from
+/** Fork (k2alpha, 1.0.19-1): which Buzz version each person runs, read from
  * the reports addressed to the viewer (design section 7). */
 export function TeamVersionsPage({ relay }: { relay: RelayData }) {
   const connection = useRelayConnection(relay);

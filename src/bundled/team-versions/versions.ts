@@ -1,7 +1,7 @@
 import type { RelaySession } from "../../features/relay/session";
 import type { RelayEvent } from "../../features/relay/events";
 
-/** Fork (k2alpha, 1.0.17-3): team versions (docs/designs/fork-ports-1.0.md,
+/** Fork (k2alpha, 1.0.19-1): team versions (docs/designs/fork-ports-1.0.md,
  * section 7). Pure parts, tested without a relay. */
 
 export type Report = Readonly<{

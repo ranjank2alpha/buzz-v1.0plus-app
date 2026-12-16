@@ -3,7 +3,7 @@ import type { PluginModule } from "../../plugins/api";
 import { startReporting } from "./report";
 import { TeamVersionsPage } from "./TeamVersionsPage";
 
-// Fork (k2alpha, 1.0.17-3): every desktop app reports its version to the
+// Fork (k2alpha, 1.0.19-1): every desktop app reports its version to the
 // recipient set at build time; only the recipient gets the page.
 export const inject = ["pages", "relay"];
 export const apply: PluginModule["apply"] = async (ctx) => {

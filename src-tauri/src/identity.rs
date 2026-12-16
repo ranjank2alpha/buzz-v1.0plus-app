@@ -1783,7 +1783,7 @@ pub async fn identity_export(host: tauri::State<'_, IdentityHost>) -> Result<Str
     with_identity(host.inner().clone(), Identity::export).await
 }
 
-// Fork (k2alpha, 1.0.17-3): version reports sealed and opened with this key.
+// Fork (k2alpha, 1.0.19-1): version reports sealed and opened with this key.
 pub(crate) mod k2_versions;
 
 #[cfg(test)]

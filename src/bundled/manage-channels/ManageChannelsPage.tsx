@@ -50,7 +50,7 @@ function profileName(content: string) {
   }
 }
 
-/** Fork (k2alpha, 1.0.17-3): add people to, or change the privacy of,
+/** Fork (k2alpha, 1.0.19-1): add people to, or change the privacy of,
  * several channels at once (design section 8). */
 export function ManageChannelsPage({
   relay,

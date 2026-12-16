@@ -1,4 +1,4 @@
-//! Fork (k2alpha, 1.0.17-3): each person's Buzz tells one person, set at build
+//! Fork (k2alpha, 1.0.19-1): each person's Buzz tells one person, set at build
 //! time, which version it runs (design: docs/designs/fork-ports-1.0.md,
 //! section 7). Reports are sealed and opened in `identity/k2_versions.rs`;
 //! the webview publishes them on the live socket and reads them back.

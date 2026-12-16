@@ -11,7 +11,7 @@ export const personRoute = (params: unknown) =>
     ? params.person
     : undefined;
 
-// Fork (k2alpha, 1.0.17-3): add people to, or change the privacy of, several
+// Fork (k2alpha, 1.0.19-1): add people to, or change the privacy of, several
 // channels at once.
 export const inject = ["pages", "relay"];
 export const apply: PluginModule["apply"] = (ctx) => {

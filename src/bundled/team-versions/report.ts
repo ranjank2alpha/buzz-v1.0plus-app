@@ -4,7 +4,7 @@ import type { VerifiedEvent } from "nostr-tools";
 import type { RelayData } from "../../features/relay/service";
 import { reportDue, today, type Sent } from "./versions";
 
-/** Fork (k2alpha, 1.0.17-3): this device's version report to the build's
+/** Fork (k2alpha, 1.0.19-1): this device's version report to the build's
  * recipient, after an update and once a day (design section 7). The host
  * seals it (`k2_version_report`); it goes out on the live socket. */
 

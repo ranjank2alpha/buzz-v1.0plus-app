@@ -434,18 +434,19 @@ test("the app runtime exposes ready bundled pages and removes them on disable", 
       services.conversation.accessories
         .snapshot()
         .filter(({ pluginId }) => pluginId === "buzz.agent-activity");
-    assert.equal(activity().length, 2);
+    assert.equal(activity().length, 3);
     assert.deepEqual(
       activity().map(({ id, placement }) => [id, placement]),
       [
         ["activity", "response"],
+        ["model-unavailable", "message"],
         ["typing-presentation", undefined],
       ],
     );
     await services.plugins.change("disable", "buzz.agent-activity");
     assert.equal(activity().length, 0);
     await services.plugins.change("enable", "buzz.agent-activity");
-    await vi.waitFor(() => assert.equal(activity().length, 2));
+    await vi.waitFor(() => assert.equal(activity().length, 3));
 
     await services.plugins.change("enable", "buzz.bestie");
     await vi.waitFor(() =>

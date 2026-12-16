@@ -60,7 +60,7 @@ jobs:
           CMAKE_POLICY_VERSION_MINIMUM: "3.5"
           # Same as release.yml: every build is pinned to K2alpha's relay.
           BUZZ_BUILD_RELAY_POLICY: '{"pinned":"k2alpha.communities.buzz.xyz","allowlist":[]}'
-          # Fork (1.0.17-3): who receives version reports (Team versions).
+          # Fork (1.0.19-1): who receives version reports (Team versions).
           BUZZ_BUILD_VERSION_REPORT_TO: npub14z0ne6emq2cwgaqdc6xt5l7kv03f4jdvge06ua8w2hdtvmt3qpfq4nplkz
           TAURI_BUNDLER_DMG_IGNORE_CI: "true"
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
