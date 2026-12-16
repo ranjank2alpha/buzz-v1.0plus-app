@@ -49,3 +49,4 @@
 - Google Meet (`src-tauri/src/k2_google_meet.rs`, `src/bundled/google-meet`), since `1.0.11-1`.
   - GitHub Actions secrets on this repo: `BUZZ_BUILD_GOOGLE_MEET_CLIENT_ID`, `BUZZ_BUILD_GOOGLE_MEET_CLIENT_SECRET` (the Desktop-app OAuth client in the k2alpha Google Cloud project, with the Google Meet API enabled).
   - Desktop catalog: every fork bundled plugin needs its manifest in `crates/plugin-manager/src/lib.rs` (`bundled_manifests_for`, `enabled_by_default`) as well as `src/bundled/index.ts`.
+- Help guide (`docs/buzz-help.md`, the agents' `help` tool): the fork's features are under **K2alpha build** (since `1.0.17-3`); keep it current with each fork feature.

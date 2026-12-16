@@ -851,6 +851,37 @@ On macOS and Linux, agents get your login shell's PATH. To pass more variables, 
 profile, then quit and reopen Buzz. On Windows, agents get the PATH Buzz
 started with, plus `%USERPROFILE%\.local\bin`.
 
+## K2alpha build
+
+This build of Buzz adds the following. Manage channels and Google Drive
+uploads are described under Channels and Limits.
+
+- **@channel and @here.** `@channel` notifies every member of the channel,
+  even those who muted it. `@here` alerts only members who are online when it
+  arrives; it does not pass a mute or count as a mention. Either word must
+  stand alone, and code, quotes and links don't count.
+- **File versions.** When you attach a file, the composer suggests the
+  earlier file it replaces; pick it or choose none. The newest file then shows
+  **Supersedes N earlier versions** and older ones **Outdated: view latest**.
+  The channel menu's **View files** lists each file once, newest version first,
+  with older versions under it. A wrong link is undone by deleting the message.
+- **Channel order.** A channel lists its threads by latest activity: the one
+  just above the message box had the newest reply. Only loaded messages move;
+  date dividers, the unread line and threads keep posted order.
+- **Google account.** Settings → Google account connects your Google account
+  on this computer, for Google Meet, Gmail and Google Drive. Connect again if
+  it says something isn't allowed.
+- **Google Meet.** The camera button in a conversation's header starts a
+  Google Meet and posts its link. Use it when Huddle audio is poor.
+- **Gmail.** The envelope button in the message box attaches files from your
+  Gmail. A channel's menu has **Post an email here**. A message's menu has
+  **Send by email**, which becomes **Reply by email** in a thread that started
+  with a posted email. Every email is confirmed before it is sent. While you're
+  connected, installed plugins can read your mail.
+- **Team versions.** Each Buzz reports its version, sealed, to one person set
+  when the app is built. Only that person sees the **Team versions** page; it
+  marks anyone behind the latest release.
+
 ## Limits
 
 - DMs hold up to nine people; agents don't count.
