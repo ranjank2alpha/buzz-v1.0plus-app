@@ -1,5 +1,6 @@
 import { useEffect, useSyncExternalStore } from "react";
 import type { EventData } from "../../relay/events";
+import type { VisibleEvent } from "../../relay/projection";
 import type { RelaySession } from "../../relay/session";
 import {
   channelFiles,
@@ -34,6 +35,17 @@ type Entry = {
 
 const IDLE: ChannelVersionState = Object.freeze({ status: "idle" });
 
+/** Whether the relay holds this event. A send this device has not seen
+ * confirmed (sending, unknown or failed) is not a file anyone else can see,
+ * so it is neither listed nor offered as an earlier version. */
+export function relayConfirmed(event: VisibleEvent) {
+  return (
+    event.delivery === undefined ||
+    event.delivery === "accepted" ||
+    event.delivery === "seen"
+  );
+}
+
 /** Pages a channel's whole history, newest first. */
 export async function readChannelHistory(
   session: Reader,
@@ -57,6 +69,9 @@ export async function readChannelHistory(
     let added = 0;
     let oldest = Number.POSITIVE_INFINITY;
     for (const event of batch) {
+      // Local sends are projected into every page regardless of `limit`, so
+      // they must not move the paging cursor either.
+      if (!relayConfirmed(event)) continue;
       oldest = Math.min(oldest, event.created_at);
       if (events.has(event.id)) continue;
       events.set(event.id, event);

@@ -6,6 +6,7 @@ import {
   validMessageTemplate,
   validPinCommand,
 } from "./relay-broker.mjs";
+import { supersedesTag } from "../src/features/fork/file-versions/supersedes.ts";
 
 test("read broker accepts non-channel finite reads without relaxing filter budgets", () => {
   for (const filter of [
@@ -145,6 +146,61 @@ test("broker signing is limited to bounded channel messages and canonical direct
         ["h", "channel"],
         ["h", "other"],
       ],
+    },
+  ])
+    assert.equal(validMessageTemplate(invalid), false);
+});
+
+test("broker signing accepts the composer's file-version claims beside thread references", () => {
+  const older = "c".repeat(64);
+  const newUrl = "https://relay.example/media/new.pdf";
+  const olderUrl = "https://relay.example/media/old.pdf";
+  const message = (...tags) => ({
+    kind: 9,
+    content: "file",
+    created_at: 1788810000,
+    tags: [["h", "channel"], ...tags],
+  });
+  // The tags the composer writes, so the two sides cannot drift apart.
+  const claim = supersedesTag({ messageId: older, url: olderUrl }, newUrl);
+  const bare = supersedesTag({ messageId: older.toUpperCase() }, newUrl);
+  const urlAtLimit = `https://relay.example/${"a".repeat(4096 - "https://relay.example/".length)}`;
+  const longUrl = `${urlAtLimit}a`;
+  for (const valid of [
+    message(["e", older, "", "supersedes", urlAtLimit]),
+    message(claim),
+    message(bare),
+    message(
+      ["e", "a".repeat(64), "", "root"],
+      ["e", "b".repeat(64), "", "reply"],
+      claim,
+      supersedesTag({ messageId: older }, olderUrl),
+    ),
+  ])
+    assert.equal(validMessageTemplate(valid), true);
+  for (const invalid of [
+    message(["e", older, "", "supersedes"]),
+    message(["e", older, "x", "supersedes", newUrl]),
+    message(["e", older.toUpperCase(), "", "supersedes", newUrl]),
+    message(["e", older, "", "supersedes", "http://relay.example/a"]),
+    message(["e", older, "", "supersedes", "not a url"]),
+    message(["e", older, "", "supersedes", newUrl, olderUrl, newUrl]),
+    message(["e", older, "", "supersedes", newUrl, "http://relay.example/old"]),
+    message(["e", older, "", "supersedes", longUrl]),
+    // A claim never stands in for a thread reference.
+    message(["e", "a".repeat(64), "", "root"], claim),
+    message(...Array(65).fill(claim)),
+    {
+      kind: 7,
+      content: "+",
+      created_at: 1788810000,
+      tags: [["h", "channel"], ["e", "a".repeat(64)], claim],
+    },
+    {
+      kind: 40003,
+      content: "edited",
+      created_at: 1788810000,
+      tags: [["h", "channel"], ["e", "a".repeat(64)], claim],
     },
   ])
     assert.equal(validMessageTemplate(invalid), false);

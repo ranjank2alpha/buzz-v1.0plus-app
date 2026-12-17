@@ -640,6 +640,31 @@ export function validProductFeedback(event, mediaOrigin) {
   );
 }
 
+/** Fork (file versions): `["e", <older id>, "", "supersedes", <new url>, <older url>?]`,
+ * mirroring `supersedesTag` in src/features/fork/file-versions/supersedes.ts. */
+const SUPERSEDES_MARKER = "supersedes";
+/** One claim per file; a message carries at most this many. */
+const SUPERSEDES_MAX = 64;
+const SUPERSEDES_URL_BYTES = 4096;
+function validSupersedes(tag) {
+  const https = (value) => {
+    if (Buffer.byteLength(value) > SUPERSEDES_URL_BYTES) return false;
+    try {
+      const url = new URL(value);
+      return url.protocol === "https:" && !!url.hostname;
+    } catch {
+      return false;
+    }
+  };
+  return (
+    (tag.length === 5 || tag.length === 6) &&
+    /^[0-9a-f]{64}$/.test(tag[1]) &&
+    tag[2] === "" &&
+    tag[3] === SUPERSEDES_MARKER &&
+    tag.slice(4).every(https)
+  );
+}
+
 export function validMessageTemplate(event) {
   return (
     event &&
@@ -658,7 +683,7 @@ export function validMessageTemplate(event) {
         tag[0] === "h" && typeof tag[1] === "string" && tag[1].length > 0,
     ).length === 1 &&
     (() => {
-      const references = event.tags.filter((tag) => tag[0] === "e");
+      let references = event.tags.filter((tag) => tag[0] === "e");
       if (event.kind === 40003)
         return (
           event.content === event.content.trim() &&
@@ -686,6 +711,13 @@ export function validMessageTemplate(event) {
           references[0].length === 2 &&
           /^[0-9a-f]{64}$/.test(references[0][1])
         );
+      // Fork (file versions): `supersedes` claims sit beside the thread
+      // references and never count as one. Mirrors `valid_supersedes` in
+      // src-tauri/src/relay/validation.rs.
+      const claims = references.filter((tag) => tag[3] === SUPERSEDES_MARKER);
+      if (claims.length > SUPERSEDES_MAX || !claims.every(validSupersedes))
+        return false;
+      references = references.filter((tag) => tag[3] !== SUPERSEDES_MARKER);
       if (!references.length) return true;
       const canonical = (tag, marker) =>
         tag.length === 4 &&

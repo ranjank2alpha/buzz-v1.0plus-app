@@ -10,7 +10,7 @@
  * keeps a link for each. Either may be absent; a reader then falls back to
  * the message's first file, as 0.X does.
  */
-import { safeMessageUrl } from "../../relay/message-content";
+import { safeMessageUrl } from "../../relay/message-content.ts";
 
 export const SUPERSEDES_MARKER = "supersedes";
 /** 0.X builds before 0.5.14-1 published retroactive links as empty messages

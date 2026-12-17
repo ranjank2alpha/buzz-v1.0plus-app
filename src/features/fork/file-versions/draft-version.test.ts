@@ -69,6 +69,9 @@ describe("version choice across a reload", () => {
       { messageId: "nope" },
       "x",
       { messageId: older, url: 1 },
+      // Signing would refuse it on every send.
+      { messageId: older, url: "http://x.test/a" },
+      { messageId: older, url: "not a url" },
     ])
       expect(
         takeDraftVersion({ ...first, k2Version: bad } as typeof first),

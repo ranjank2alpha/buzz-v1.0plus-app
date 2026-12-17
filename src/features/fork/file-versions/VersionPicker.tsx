@@ -70,6 +70,19 @@ export function AttachmentVersionPicker({
   const allFiles = (state.versions?.files ?? []).filter(
     (file) => file.kind === "file" && notSelf(file),
   );
+  const chosen = item.version
+    ? allFiles.find(
+        (file) =>
+          file.messageId === item.version?.messageId &&
+          (!item.version.url || file.url === item.version.url),
+      )
+    : undefined;
+  // A choice the list no longer holds (a restored draft naming a send that
+  // failed, or a file deleted since) is cleared rather than sent unseen.
+  const stale = !!item.version && state.status === "ready" && !chosen;
+  useEffect(() => {
+    if (stale) setVersion(item.id, null);
+  }, [stale, item.id, setVersion]);
   if (!allFiles.length) return null;
 
   const suggested = ranked.map(({ file }) => file).filter(notSelf);
@@ -78,14 +91,6 @@ export function AttachmentVersionPicker({
     .filter((file) => !suggestedIds.has(file.eventId))
     .sort((a, b) => (b.uploadedAt ?? 0) - (a.uploadedAt ?? 0))
     .slice(0, MAX_OTHERS);
-
-  const chosen = item.version
-    ? allFiles.find(
-        (file) =>
-          file.messageId === item.version?.messageId &&
-          (!item.version.url || file.url === item.version.url),
-      )
-    : undefined;
 
   const fileOption = (file: VersionFile) => ({
     value: file.eventId,

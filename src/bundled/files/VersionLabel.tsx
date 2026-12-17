@@ -24,7 +24,13 @@ export function VersionLabel({
   );
   const versions = state.versions;
   const files = message && versions?.byMessage.get(message.id);
-  const missing = hasFiles && state.status === "ready" && !files;
+  // The loader keeps only events the relay holds, so a message just sent is
+  // looked for once the relay has accepted it.
+  const confirmed =
+    message?.delivery === undefined ||
+    message.delivery === "accepted" ||
+    message.delivery === "seen";
+  const missing = hasFiles && confirmed && state.status === "ready" && !files;
   useEffect(() => {
     // A message the last load did not see, such as one just sent.
     if (missing) versionStore(session).refresh(channelId);

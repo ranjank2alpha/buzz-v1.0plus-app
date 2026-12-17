@@ -6,6 +6,7 @@
  * so it reaches a message only through `prepareForSend`.
  */
 import type { UploadedAttachment } from "../../relay/attachments";
+import { safeMessageUrl } from "../../relay/message-content";
 import type { VersionTarget } from "./supersedes";
 
 const SAVED_VERSION = "k2Version";
@@ -38,5 +39,8 @@ function savedVersion(value: unknown): VersionTarget | null | undefined {
   const { messageId, url } = value as Record<string, unknown>;
   if (typeof messageId !== "string" || !HEX64.test(messageId)) return undefined;
   if (url === undefined) return { messageId };
-  return typeof url === "string" ? { messageId, url } : undefined;
+  // Signing accepts only an https URL here; a bad saved one is dropped, never sent.
+  return typeof url === "string" && safeMessageUrl(url)
+    ? { messageId, url }
+    : undefined;
 }

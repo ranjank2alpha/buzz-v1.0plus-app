@@ -334,6 +334,14 @@ fn valid_message_template(event: &EventTemplate) -> bool {
             let canonical = |tag: &[String], marker: &str| {
                 tag.len() == 4 && hex_key(&tag[1]) && tag[2].is_empty() && tag[3] == marker
             };
+            // Fork (file versions): `supersedes` claims sit beside the thread
+            // references and never count as one.
+            let (claims, references): (Vec<_>, Vec<_>) = references
+                .into_iter()
+                .partition(|tag| tag.get(3).map(String::as_str) == Some(SUPERSEDES_MARKER));
+            if claims.len() > SUPERSEDES_MAX || !claims.iter().all(|tag| valid_supersedes(tag)) {
+                return false;
+            }
             match references.as_slice() {
                 [] => true,
                 [reply] => canonical(reply, "reply"),
@@ -345,6 +353,25 @@ fn valid_message_template(event: &EventTemplate) -> bool {
         }
         _ => false,
     }
+}
+
+/// Fork (file versions): `["e", <older id>, "", "supersedes", <new url>, <older url>?]`,
+/// mirroring `supersedesTag` in `src/features/fork/file-versions/supersedes.ts`.
+const SUPERSEDES_MARKER: &str = "supersedes";
+/// One claim per file; a message carries at most this many.
+const SUPERSEDES_MAX: usize = 64;
+const SUPERSEDES_URL_BYTES: usize = 4096;
+
+fn valid_supersedes(tag: &[String]) -> bool {
+    let https = |value: &String| {
+        value.len() <= SUPERSEDES_URL_BYTES
+            && Url::parse(value).is_ok_and(|url| url.scheme() == "https" && url.host().is_some())
+    };
+    matches!(tag.len(), 5 | 6)
+        && hex_key(&tag[1])
+        && tag[2].is_empty()
+        && tag[3] == SUPERSEDES_MARKER
+        && tag[4..].iter().all(https)
 }
 
 /// NIP-56 message report: exactly one author and one typed message target.
@@ -1165,6 +1192,161 @@ mod tests {
 
     fn tag(parts: &[&str]) -> Vec<String> {
         parts.iter().map(|s| (*s).to_string()).collect()
+    }
+
+    #[test]
+    fn file_version_claims_ride_beside_thread_references() {
+        let a = hex('a');
+        let b = hex('b');
+        let c = hex('c');
+        let new = "https://relay.example/media/new.pdf";
+        let old = "https://relay.example/media/old.pdf";
+        let claim = |older: &str| tag(&["e", older, "", "supersedes", new, old]);
+        for valid in [
+            // The exact tag the composer writes (`supersedesTag`), with and without the older URL.
+            ev(9, NOW, "file", vec![tag(&["h", CHAN]), claim(&c)]),
+            ev(
+                9,
+                NOW,
+                "file",
+                vec![tag(&["h", CHAN]), tag(&["e", &c, "", "supersedes", new])],
+            ),
+            // One claim per file, and claims in a thread reply.
+            ev(
+                9,
+                NOW,
+                "files",
+                vec![
+                    tag(&["h", CHAN]),
+                    tag(&["e", &a, "", "root"]),
+                    tag(&["e", &b, "", "reply"]),
+                    claim(&c),
+                    tag(&["e", &c, "", "supersedes", old, new]),
+                ],
+            ),
+        ] {
+            assert!(validate_event_at(COMMUNITY, &valid, NOW).is_ok());
+        }
+        let url_at_limit = format!(
+            "https://relay.example/{}",
+            "a".repeat(SUPERSEDES_URL_BYTES - "https://relay.example/".len())
+        );
+        let long_url = format!("{url_at_limit}a");
+        assert!(validate_event_at(
+            COMMUNITY,
+            &ev(
+                9,
+                NOW,
+                "file",
+                vec![
+                    tag(&["h", CHAN]),
+                    tag(&["e", &c, "", "supersedes", &url_at_limit])
+                ],
+            ),
+            NOW,
+        )
+        .is_ok());
+        let too_many: Vec<_> = std::iter::once(tag(&["h", CHAN]))
+            .chain((0..=SUPERSEDES_MAX).map(|_| claim(&c)))
+            .collect();
+        for invalid in [
+            ev(
+                9,
+                NOW,
+                "file",
+                vec![tag(&["h", CHAN]), tag(&["e", &c, "", "supersedes"])],
+            ),
+            ev(
+                9,
+                NOW,
+                "file",
+                vec![tag(&["h", CHAN]), tag(&["e", &c, "x", "supersedes", new])],
+            ),
+            ev(
+                9,
+                NOW,
+                "file",
+                vec![
+                    tag(&["h", CHAN]),
+                    tag(&["e", &c.to_uppercase(), "", "supersedes", new]),
+                ],
+            ),
+            ev(
+                9,
+                NOW,
+                "file",
+                vec![
+                    tag(&["h", CHAN]),
+                    tag(&["e", &c, "", "supersedes", "http://relay.example/a"]),
+                ],
+            ),
+            ev(
+                9,
+                NOW,
+                "file",
+                vec![
+                    tag(&["h", CHAN]),
+                    tag(&["e", &c, "", "supersedes", "not a url"]),
+                ],
+            ),
+            ev(
+                9,
+                NOW,
+                "file",
+                vec![
+                    tag(&["h", CHAN]),
+                    tag(&["e", &c, "", "supersedes", new, old, new]),
+                ],
+            ),
+            // A claim never stands in for a thread reference.
+            ev(
+                9,
+                NOW,
+                "file",
+                vec![tag(&["h", CHAN]), tag(&["e", &a, "", "root"]), claim(&c)],
+            ),
+            ev(9, NOW, "file", too_many),
+            ev(
+                9,
+                NOW,
+                "file",
+                vec![
+                    tag(&["h", CHAN]),
+                    tag(&[
+                        "e",
+                        &c,
+                        "",
+                        "supersedes",
+                        new,
+                        "http://relay.example/old.pdf",
+                    ]),
+                ],
+            ),
+            ev(
+                9,
+                NOW,
+                "file",
+                vec![
+                    tag(&["h", CHAN]),
+                    tag(&["e", &c, "", "supersedes", &long_url]),
+                ],
+            ),
+            // Edits and reactions still take no claim.
+            ev(
+                7,
+                NOW,
+                "+",
+                vec![tag(&["h", CHAN]), tag(&["e", &a]), claim(&c)],
+            ),
+            ev(
+                40003,
+                NOW,
+                "edited",
+                vec![tag(&["h", CHAN]), tag(&["e", &a]), claim(&c)],
+            ),
+        ] {
+            assert!(validate_event_at(COMMUNITY, &invalid, NOW).is_err());
+        }
     }
 
     #[test]

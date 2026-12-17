@@ -761,7 +761,6 @@ mod tests {
     #[test]
     fn pieces_fit_the_resumable_rules() {
         assert_eq!(PIECE % (256 * 1024), 0);
-        assert!(MAX_DRIVE_BYTES <= usize::MAX);
     }
 
     #[test]
