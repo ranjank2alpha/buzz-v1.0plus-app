@@ -835,6 +835,10 @@ fn bundled_manifests_for(gateway: Option<&gateway::Native>) -> Vec<Manifest> {
         ))
         .expect("manage channels manifest"),
         serde_json::from_str(include_str!(
+            "../../../src/bundled/k2-activity/manifest.json"
+        ))
+        .expect("k2 activity manifest"),
+        serde_json::from_str(include_str!(
             "../../../src/bundled/link-previews/manifest.json"
         ))
         .expect("bundled link previews manifest"),
@@ -943,8 +947,21 @@ fn bundled_manifests_for(gateway: Option<&gateway::Native>) -> Vec<Manifest> {
         .map(|manifest| gateway_grant(manifest, gateway))
         .collect()
 }
+/// Fork (k2alpha): bundled plugins a release build turns off by default, as a
+/// comma-separated list of ids (`BUZZ_BUILD_PLUGINS_OFF` in `release.yml`).
+/// Development and test builds keep upstream's defaults.
+const BUILD_PLUGINS_OFF: &str = match option_env!("BUZZ_BUILD_PLUGINS_OFF") {
+    Some(ids) => ids,
+    None => "",
+};
+fn build_turns_off(id: &str, list: &str) -> bool {
+    list.split(',').any(|entry| entry.trim() == id)
+}
 /// New bundles must opt in to the default-on policy.
 fn enabled_by_default(id: &str) -> bool {
+    !build_turns_off(id, BUILD_PLUGINS_OFF) && upstream_enabled_by_default(id)
+}
+fn upstream_enabled_by_default(id: &str) -> bool {
     matches!(
         id,
         "buzz.channels"
@@ -981,6 +998,7 @@ fn enabled_by_default(id: &str) -> bool {
             | "k2.gmail"
             | "k2.team-versions"
             | "k2.manage-channels"
+            | "k2.activity"
     ) || org_plugins()
         .iter()
         .any(|plugin| plugin.manifest.id == id && plugin.enabled_by_default)
@@ -2459,6 +2477,21 @@ mod tests {
 
     fn sign_source(directory: &Path) {
         super::sign_release(directory, &"01".repeat(32)).unwrap();
+    }
+
+    #[test]
+    fn a_release_build_can_turn_bundled_plugins_off_by_default() {
+        use super::build_turns_off;
+        assert!(build_turns_off("buzz.inbox", "buzz.inbox"));
+        assert!(build_turns_off("buzz.inbox", "buzz.bestie, buzz.inbox"));
+        assert!(!build_turns_off("buzz.inbox", ""));
+        assert!(!build_turns_off("buzz.inbox", "buzz.inbox-extra"));
+        // Development and test builds keep upstream's defaults.
+        assert_eq!(
+            enabled_by_default("buzz.inbox"),
+            !build_turns_off("buzz.inbox", super::BUILD_PLUGINS_OFF)
+        );
+        assert!(enabled_by_default("k2.activity"));
     }
 
     pub(super) fn rerun_with_signatures_required(test: &str) -> bool {

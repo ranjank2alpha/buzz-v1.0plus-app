@@ -7,6 +7,7 @@ Lists every file and link shared in a channel, with each file's newer versions g
 1. When you attach a file, Buzz suggests the earlier file it replaces, picked by its name. Choose **Not a new version** to send it on its own.
 2. Under a message, a newer file shows **Supersedes N earlier versions**; an older one shows **Outdated: view latest**, which goes to the newest version.
 3. Open a channel's menu and choose **View files** to see one row per file, newest first. Choose a row to go to its message.
+4. Open **All files** from the sidebar's Plugins list to see every file and link from the last seven days across all your conversations. Search by name, filter by type, conversation or person, and use **Open** or **Go to message**. Scroll to the end for older files.
 
 ---
 

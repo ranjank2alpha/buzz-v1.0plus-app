@@ -218,6 +218,26 @@ export type ReadingHandle = Readonly<{
   catchUp(messageId: string, rootId?: string): Promise<void>;
   dispose(): void;
 }>;
+/** Fork (K2 Activity): Buzz's read state for a message this session read
+ * from the relay without admitting it to unread evidence. */
+export type K2Read = Readonly<{
+  /** Unread by Buzz's own rule: never the viewer's own or agent coordination. */
+  unread: boolean;
+  /** Mentions the viewer by Buzz's rule (`p`, workflow mentions, `@channel`). */
+  mentioned: boolean;
+  /** Agent coordination: `audience: agents`, or an agent's message in a
+   * quiet-agent conversation that is not a mention that still counts. */
+  quiet: boolean;
+  /** The viewer wrote it. */
+  own: boolean;
+}>;
+export type K2ReadMarks = Readonly<{
+  /** From saved read state alone: stores nothing and starts no lookup.
+   * `rootId` is the reply's thread root when the caller knows it. */
+  read(event: RelayEvent, rootId?: string): K2Read;
+  /** The viewer's explicit follow choice for a thread, if any. */
+  followChoice(channelId: string, rootId: string): boolean | undefined;
+}>;
 export interface UnreadCapability {
   inbox(): InboxSnapshot;
   subscribeInbox(listener: () => void): () => void;
@@ -263,6 +283,8 @@ export interface UnreadCapability {
   /** Whether the viewer follows this canonical root: an explicit choice,
    * otherwise writing or replying anywhere in its thread. */
   following(channelId: string, rootId: string): boolean;
+  /** Fork (K2 Activity, docs/designs/fork-ports-1.0.md section 9). */
+  k2?: K2ReadMarks;
   /** Through when every reply in a thread is read, except replies marked
    * unread: its read or catch-up mark, a channel-wide read, or the retention
    * floor. Individual reply marks do not count: they say nothing of older
@@ -1311,6 +1333,9 @@ export function createUnread({
     dm: boolean,
     seen = -1,
     threadReadThrough?: number,
+    /** Fork (K2 read marks): the caller's own `timeline` answer, so classifying
+     * an event that was never admitted records nothing. */
+    ordinaryRow?: boolean,
   ) {
     const { event, channelId } = entry;
     const earlier = entry.rootId === undefined ? undefined : threadReadThrough;
@@ -1325,9 +1350,10 @@ export function createUnread({
     // Channel catch-up writes the channel frontier, so replies and mentions
     // older than its cut are read too. An `activity:` frontier still covers
     // ordinary top-level messages only.
-    const ordinary = timeline(entry, dm)
-      ? state.frontiers[`activity:${channelId}`]
-      : undefined;
+    const ordinary =
+      (ordinaryRow ?? timeline(entry, dm))
+        ? state.frontiers[`activity:${channelId}`]
+        : undefined;
     const thread = rootId
       ? state.frontiers[`thread-activity:${rootId}`]
       : undefined;
@@ -3545,6 +3571,81 @@ export function createUnread({
     },
     snapshot,
     attention,
+    k2: Object.freeze({
+      read(event: RelayEvent, rootId?: string): K2Read {
+        const channel = channelOf(event);
+        if (closed || !channel || !allowed(channel) || !contentKind(event))
+          return Object.freeze({
+            unread: false,
+            mentioned: false,
+            quiet: false,
+            own: event.pubkey === viewer,
+          });
+        const reference = threadReference(event);
+        const parentId = reference?.parentId;
+        const entry: Evidence = {
+          event,
+          channelId: channel,
+          rootId: parentId ? (rootId ?? reference?.rootId) : undefined,
+          parentId,
+          threadRootId: reference?.rootId,
+          mentioned: mentionsViewer(event),
+          broadcast: event.tags.some(
+            ([name, value]) => name === "broadcast" && value === "1",
+          ),
+          quiet: agentAudience(event),
+          agentQuiet: false,
+        };
+        // `quietAgent` without its caches: this reads, it never records.
+        const conversation =
+          !entry.quiet && quietAgents?.names(channel)
+            ? quietAgents.match(channel, sentEvent(event, quietRoot).rootId)
+            : undefined;
+        entry.agentQuiet =
+          quietAgentIds.has(event.id) ||
+          (!!conversation &&
+            agentSender(sentEvent(event, quietRoot), profiles));
+        const countedMention =
+          entry.mentioned &&
+          (conversation?.mentions ?? quietAgentIds.get(event.id)) === "count";
+        const own =
+          event.pubkey === viewer && !(entry.agentQuiet && countedMention);
+        const quiet = entry.quiet || (entry.agentQuiet && !countedMention);
+        const dm = isDm(channel);
+        // `timeline` for this event without `agentMention`'s cache: a
+        // top-level message with no attention category and no broadcast.
+        const ordinaryRow =
+          !reference &&
+          !entry.broadcast &&
+          (entry.quiet ||
+            !(entry.agentQuiet ? countedMention : dm || entry.mentioned));
+        const marked = !!reads.localUnread(`msg:${event.id}`);
+        const unread =
+          !own &&
+          !entry.quiet &&
+          (marked ||
+            (!quiet &&
+              afterFrontier(
+                entry,
+                reads.state(),
+                dm,
+                -1,
+                undefined,
+                ordinaryRow,
+              )));
+        return Object.freeze({
+          unread,
+          // DM events p-tag their recipient, so a DM is direct, never a mention.
+          mentioned: !dm && entry.mentioned && !own,
+          quiet,
+          own,
+        });
+      },
+      followChoice(channelId: string, rootId: string) {
+        if (closed || !allowed(channelId)) return undefined;
+        return choices().get(conversationKey(channelId, rootId.toLowerCase()));
+      },
+    }),
     subscribe(target, listener) {
       snapshot(target);
       const key = keyFor(target),

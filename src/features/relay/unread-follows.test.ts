@@ -154,10 +154,13 @@ it("follows a thread without replying, including nested replies under its root",
   const woken = vi.fn();
   const stop = unread.subscribeSync(woken);
 
+  // Fork (K2 Activity): only an explicit choice is one.
+  expect(unread.k2?.followChoice("c0", root.id)).toBeUndefined();
   unread.follow("c0", root.id, true);
 
   expect(woken).toHaveBeenCalled();
   expect(unread.following("c0", root.id)).toBe(true);
+  expect(unread.k2?.followChoice("c0", root.id)).toBe(true);
   for (const item of [direct, nested])
     expect(unread.attention("c0", item.id)).toMatchObject({
       status: "eligible",

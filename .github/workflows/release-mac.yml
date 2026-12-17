@@ -62,6 +62,8 @@ jobs:
           BUZZ_BUILD_RELAY_POLICY: '{"pinned":"k2alpha.communities.buzz.xyz","allowlist":[]}'
           # Fork (1.0.19-1): who receives version reports (Team versions).
           BUZZ_BUILD_VERSION_REPORT_TO: npub14z0ne6emq2cwgaqdc6xt5l7kv03f4jdvge06ua8w2hdtvmt3qpfq4nplkz
+          # Fork (1.0.19-3): Buzz's Activity is off by default; K2 Activity replaces it.
+          BUZZ_BUILD_PLUGINS_OFF: buzz.inbox
           TAURI_BUNDLER_DMG_IGNORE_CI: "true"
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}

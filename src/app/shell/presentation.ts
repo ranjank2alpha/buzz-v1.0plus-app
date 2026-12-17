@@ -7,6 +7,7 @@ import {
   NoteIcon,
   GearIcon,
   LightningIcon,
+  PaperclipIcon,
   RobotIcon,
   SendIcon,
   StorefrontIcon,
@@ -58,6 +59,9 @@ const bundledIcons = new Map<string, typeof BrowserIcon>([
   ["buzz.docs/docs", NoteIcon],
   ["buzz.community-marketplace/marketplace", StorefrontIcon],
   ["buzz.webhooks/webhooks", WebhooksLogoIcon],
+  // Fork (k2alpha).
+  ["k2.activity/activity", BellIcon],
+  ["k2.files/all-files", PaperclipIcon],
 ]);
 /** The plugins pinned to the sidebar's Plugins card, in the person's order.
  * Before they ever choose, every built-in plugin that's on is a pin, A–Z,

@@ -65,6 +65,8 @@ import teamVersionsManifest from "./team-versions/manifest.json";
 import * as teamVersions from "./team-versions";
 import manageChannelsManifest from "./manage-channels/manifest.json";
 import * as manageChannels from "./manage-channels";
+import k2ActivityManifest from "./k2-activity/manifest.json";
+import * as k2Activity from "./k2-activity";
 import changesetsManifest from "./changesets/manifest.json";
 import workflowsManifest from "./workflows/manifest.json";
 import type { BundledPlugin } from "../plugins/manager";
@@ -312,6 +314,12 @@ export const bundledPlugins: readonly BundledPlugin[] = [
     // Fork (k2alpha): add people to, or change privacy of, several channels.
     manifest: { ...manageChannelsManifest, apiVersion: 1 },
     module: manageChannels,
+    enabledByDefault: true,
+  },
+  {
+    // Fork (k2alpha): Activity read from the relay by time window.
+    manifest: { ...k2ActivityManifest, apiVersion: 1 },
+    module: k2Activity,
     enabledByDefault: true,
   },
   {

@@ -2,6 +2,6 @@
   "id": "k2.files",
   "name": "Files",
   "apiVersion": 1,
-  "description": "List every file and link shared in a channel, with newer versions grouped over older ones.",
+  "description": "List every file and link shared in a channel, or across all your conversations, with newer versions grouped over older ones.",
   "discovery": { "category": "productivity" }
 }

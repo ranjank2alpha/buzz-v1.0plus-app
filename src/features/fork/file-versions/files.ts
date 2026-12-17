@@ -7,13 +7,23 @@ import type { LinkSourceMessage } from "./link-entries.mjs";
 import { legacyLinkDeclaration, supersedesClaims } from "./supersedes";
 import type { VersionFile } from "./types";
 
+/** Who signed what, as pins and the timeline fold it: workflow output is its
+ * owner's, and an agent's owner can delete its messages. */
+export type FoldAuthors = Readonly<{
+  relayAuthor?: string | undefined;
+  workflowAuthority?: string | undefined;
+  profiles?:
+    | Readonly<{ owner?: ((pubkey: string) => string | undefined) | undefined }>
+    | undefined;
+}>;
+
 /** Every kind the channel file list is built from: messages, edits that can
  * replace attachments, author deletions, and the relay's 40099 tombstones. */
 export const VERSION_READ_KINDS = [9, 40002, 40003, 5, 9005, 40099];
 
 /** Message ids the relay has tombstoned (`{"type":"message_deleted"}`). The
  * relay soft-deletes, so older deletions are known only from these. */
-function tombstoned(events: readonly EventData[]) {
+export function tombstoned(events: readonly EventData[]) {
   const deleted = new Set<string>();
   for (const event of events) {
     if (event.kind !== 40099) continue;
@@ -59,12 +69,15 @@ function imetaHashes(event: EventData | undefined) {
 export function channelFiles(
   channelId: string,
   events: readonly EventData[],
+  authors: FoldAuthors = {},
 ): VersionFile[] {
   const byId = new Map(events.map((event) => [event.id, event]));
   const deleted = tombstoned(events);
-  const rows = foldMessages(channelId, "", events, {
+  const rows = foldMessages(channelId, authors.relayAuthor ?? "", events, {
     includeReplies: true,
     collapseHuddles: false,
+    signingAuthority: authors.workflowAuthority,
+    agentOwner: authors.profiles?.owner,
   });
   const files: VersionFile[] = [];
   /** File key -> the earlier file it names, before keys are resolved. */

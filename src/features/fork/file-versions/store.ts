@@ -6,6 +6,7 @@ import {
   channelFiles,
   channelVersions,
   type ChannelVersions,
+  type FoldAuthors,
   VERSION_READ_KINDS,
 } from "./files";
 
@@ -22,7 +23,7 @@ export type ChannelVersionState = Readonly<{
   error?: string;
 }>;
 
-type Reader = Pick<RelaySession, "readPage">;
+type Reader = Pick<RelaySession, "readPage"> & FoldAuthors;
 
 type Entry = {
   state: ChannelVersionState;
@@ -123,7 +124,7 @@ export function createVersionStore(session: Reader) {
       if (controller.signal.aborted) return;
       set(value, {
         status: "ready",
-        versions: channelVersions(channelFiles(channelId, events)),
+        versions: channelVersions(channelFiles(channelId, events, session)),
       });
     } catch (error) {
       if (controller.signal.aborted) return;

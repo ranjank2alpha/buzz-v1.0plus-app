@@ -8678,3 +8678,51 @@ it("does not mention the author of their own @channel", () => {
   h.emit([row]);
   expect(h.session.unread.attention("room", row.id).category).toBeUndefined();
 });
+
+it("fork: K2 read marks answer from saved read state for messages never admitted", async () => {
+  const h = setup();
+  h.grant("room");
+  const marks = h.session.unread.k2;
+  assert(marks);
+  // Read from the relay by K2 Activity: never emitted, so never evidence.
+  const older = message(h.alice, "room", "older", 12);
+  const mention = message(h.alice, "room", "hi", 13, [["p", h.viewer.pubkey]]);
+  const own = message(h.viewer, "room", "mine", 14);
+  const quiet = message(h.alice, "room", "agents only", 15, [
+    ["audience", "agents"],
+  ]);
+  const later = message(h.alice, "room", "later", 20);
+  expect(marks.read(older)).toEqual({
+    unread: true,
+    mentioned: false,
+    quiet: false,
+    own: false,
+  });
+  expect(marks.read(mention)).toMatchObject({ unread: true, mentioned: true });
+  expect(marks.read(own)).toMatchObject({ unread: false, own: true });
+  expect(marks.read(quiet)).toMatchObject({ unread: false, quiet: true });
+  // Reading the channel through a later message reads them all.
+  const read = message(h.alice, "room", "read through", 16);
+  h.emit([read]);
+  await flush();
+  await h.session.unread.markThrough(h.target, read.id);
+  expect(marks.read(older).unread).toBe(false);
+  expect(marks.read(mention).unread).toBe(false);
+  expect(marks.read(later).unread).toBe(true);
+  // Nothing was admitted.
+  expect(h.session.unread.attention("room", older.id).status).toBe("unknown");
+  // Another channel, or one the viewer is not in, has no marks.
+  expect(marks.read(message(h.alice, "elsewhere", "x", 30)).unread).toBe(false);
+});
+
+it("fork: K2 read marks treat a DM as direct, never a mention", async () => {
+  const h = setup();
+  h.grant("room");
+  h.emit([channelMetadata(h, "dm")]);
+  await flush();
+  const dm = message(h.alice, "room", "hey", 12, [["p", h.viewer.pubkey]]);
+  expect(h.session.unread.k2?.read(dm)).toMatchObject({
+    unread: true,
+    mentioned: false,
+  });
+});

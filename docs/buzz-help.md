@@ -1070,6 +1070,21 @@ uploads are described under Channels and Limits.
 - **Team versions.** Each Buzz reports its version, sealed, to one person set
   when the app is built. Only that person sees the **Team versions** page; it
   marks anyone behind the latest release.
+- **K2 Activity.** Replaces Buzz's Activity, which this build turns off (turn
+  it back on under Settings → Plugins). It reads the last three days straight
+  from the relay, so nothing is missed: tabs for **All**, **Mentions**
+  (including `@channel` and `@here`), **Threads** you started, replied in or
+  follow, **DMs** and **New threads** in your channels. **Load older** goes
+  back three more days. Unread follows Buzz's read marks; opening a row marks
+  it read as usual. Ctrl/Cmd+Shift+A, T, M and K open its tabs. From a muted
+  channel only direct mentions and `@channel` show, and its new threads are
+  listed last under **Muted channels**; DMs always show.
+- **All files.** A page listing every file and link shared in your
+  conversations in the last seven days, newest first: Buzz uploads, Google
+  Drive files and pasted links. Each row shows the newest version; **Show
+  earlier versions** lists the older ones. Search by name, filter by type,
+  conversation or person, and use **Open** or **Go to message**. Scroll to the
+  end for older files.
 
 ## Limits
 

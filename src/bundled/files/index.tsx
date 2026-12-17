@@ -6,11 +6,18 @@ import type { ChannelSummary } from "../../features/relay/contracts";
 import type { RelaySession } from "../../features/relay/session";
 import { buzzLinkTarget } from "../../features/navigation/buzz-links";
 import { PaperclipIcon } from "../../shared/design-system/icons";
+import { AllFilesPage } from "./AllFilesPage";
 import { FilesPanel } from "./FilesPanel";
 import { LegacyVersionLink, isLegacyVersionLink } from "./LegacyVersionLink";
 import { VersionLabel } from "./VersionLabel";
 
-export const inject = ["panels", "conversation", "relay", "navigation"];
+export const inject = [
+  "pages",
+  "panels",
+  "conversation",
+  "relay",
+  "navigation",
+];
 
 function eligible(channel: ChannelSummary, session: RelaySession) {
   return !channel.cached && !!channel.members?.includes(session.viewer ?? "");
@@ -63,6 +70,32 @@ export function apply(ctx: Context) {
       />
     );
   }
+  // Fork (1.0.19-3): every file and link in the viewer's conversations.
+  ctx.pages.register({
+    id: "all-files",
+    title: "All files",
+    layout: "workspace",
+    primary: true,
+    component: () => (
+      <AllFilesPage
+        relay={ctx.relay}
+        openLink={(url) => {
+          const state = ctx.relay.snapshot();
+          const target =
+            state.status === "ready" &&
+            state.origin &&
+            state.viewer &&
+            buzzLinkTarget(url, {
+              viewer: state.viewer,
+              communityOrigin: state.origin,
+            });
+          if (!target) return false;
+          void ctx.navigation.open(target);
+          return true;
+        }}
+      />
+    ),
+  });
   ctx.panels.register({
     id: "files",
     title: "Files",

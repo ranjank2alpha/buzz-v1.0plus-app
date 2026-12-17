@@ -1,6 +1,6 @@
 # Design: fork ports to Buzz 1.0
 
-Approved 20 Nov 2026 (Ranjan Kant). Fork: `ranjank2alpha/buzz-v1.0plus-app`, first build `1.0.5-1` on upstream `v1.0.5` (`f315ef5`). Moved to upstream `v1.0.6` (`be9373d`) as `1.0.6-1` on 21 Nov 2026 with no change to the ports. Moved to upstream `v1.0.11` as `1.0.11-1` on 6 Dec 2026, adding Google Meet (section 3). `1.0.11-2` adds channel order by latest activity (section 4) and Gmail (section 5). Moved to upstream `v1.0.14` (`d802d31`) as `1.0.14-1` on 10 Dec 2026, adding the Apple Silicon macOS build; upstream's web link previews (`buzz.web-previews`, on by default) are kept as upstream ships them, and every build is pinned to K2alpha's relay `k2alpha.communities.buzz.xyz` with an empty allowlist (`BUZZ_BUILD_RELAY_POLICY` in `release.yml`): it always opens there, cannot leave it, and cannot join any other relay. Moved to upstream `v1.0.15` (`91f13c5`) as `1.0.15-1` on 10 Dec 2026 with no change to the ports. Moved to upstream `v1.0.17` as `1.0.17-1` on 12 Dec 2026 with no change to the ports. Equal-activity ties in the channel order keep the store's order again (`1.0.15-1` had broken them to `compareMessages`, which moved rows the timeline had placed), and the "Loading older…" label, garbled since `1.0.11-2`, is restored. Upstream's scheduled messages carry the fork's mention-scope tags, and the earlier-version file picker is hidden while editing a scheduled message. `1.0.17-2` adds Google Drive for files over Buzz's limits (section 6). `1.0.17-3` (built, not released) added Team versions (section 7) and Manage channels (section 8). Moved to upstream `v1.0.19` as `1.0.19-1` on 16 Dec 2026, carrying everything in `1.0.17-3`. `1.0.19-2` (17 Dec 2026) lets new file versions send again (section 1).
+Approved 20 Nov 2026 (Ranjan Kant). Fork: `ranjank2alpha/buzz-v1.0plus-app`, first build `1.0.5-1` on upstream `v1.0.5` (`f315ef5`). Moved to upstream `v1.0.6` (`be9373d`) as `1.0.6-1` on 21 Nov 2026 with no change to the ports. Moved to upstream `v1.0.11` as `1.0.11-1` on 6 Dec 2026, adding Google Meet (section 3). `1.0.11-2` adds channel order by latest activity (section 4) and Gmail (section 5). Moved to upstream `v1.0.14` (`d802d31`) as `1.0.14-1` on 10 Dec 2026, adding the Apple Silicon macOS build; upstream's web link previews (`buzz.web-previews`, on by default) are kept as upstream ships them, and every build is pinned to K2alpha's relay `k2alpha.communities.buzz.xyz` with an empty allowlist (`BUZZ_BUILD_RELAY_POLICY` in `release.yml`): it always opens there, cannot leave it, and cannot join any other relay. Moved to upstream `v1.0.15` (`91f13c5`) as `1.0.15-1` on 10 Dec 2026 with no change to the ports. Moved to upstream `v1.0.17` as `1.0.17-1` on 12 Dec 2026 with no change to the ports. Equal-activity ties in the channel order keep the store's order again (`1.0.15-1` had broken them to `compareMessages`, which moved rows the timeline had placed), and the "Loading older…" label, garbled since `1.0.11-2`, is restored. Upstream's scheduled messages carry the fork's mention-scope tags, and the earlier-version file picker is hidden while editing a scheduled message. `1.0.17-2` adds Google Drive for files over Buzz's limits (section 6). `1.0.17-3` (built, not released) added Team versions (section 7) and Manage channels (section 8). Moved to upstream `v1.0.19` as `1.0.19-1` on 16 Dec 2026, carrying everything in `1.0.17-3`. `1.0.19-2` (17 Dec 2026) lets new file versions send again (section 1). `1.0.19-3` adds K2 Activity (section 9) and All files (section 10), and turns Buzz's Activity off by default in release builds.
 
 ## Summary
 
@@ -252,13 +252,90 @@ E. A Manage channels page, plus Add to channels… on a profile (as built: the p
 F. Anyone, limited to channels they can already manage.
 G. One confirmation listing the channels; per-channel results with Retry failed.
 
+## 9. K2 Activity
+
+Status: designed 17 Dec 2026 for `1.0.19-3`; revised after EGM review (18 findings) and a code review (13 findings), all addressed.
+
+Buzz's Activity (`buzz.inbox`) builds its list from the relay's activity API (`/buzz/v1`, NIP-11 `buzz_v1`). K2alpha's relay runs block/buzz 0.3.0, which does not mount that API, so Activity falls back to what this device holds: one read of at most 50 messages that name the viewer (`inbox-feed.ts`, no time window) and unread evidence from live traffic. Anything outside those is missing; on Ranjan's desktop Activity's newest row was from 3 Dec and new threads were absent. K2 Activity reads the relay itself, by time window.
+
+### What it shows (`k2.activity`, page `activity`, "K2 Activity")
+
+One list with tabs, newest first. Your own messages, membership notices, forwarded copies, huddle rooms, Solo chats, and agent coordination (`audience: agents`, quiet-agent conversations) never make a row.
+
+- **Mentions**: messages that mention you by Buzz's own rule (`p` tag, a workflow's output only through `buzz:workflow-mention`, and `@channel`), plus `@here` in channels you are in. One row per message.
+- **Threads**: replies by others in threads you follow. Following is your explicit choice when you made one; otherwise you started the thread or replied in it, at any time (an own-reply read by `#e`, below). One row per thread: latest reply and the number of replies in the window; the thread's first message, when it is in the window, adds its own unread or mention to the row.
+- **DMs**: messages by others in DMs (`channelType: "dm"`). One row per DM: latest message and count in the window. A DM is direct, never a separate mention. DMs hidden from the sidebar still show; hiding is a sidebar view.
+- **New threads**: threads started in the window in your channels (a top-level message with at least one reply by someone else; DMs excluded): root, reply count and the latest reply by someone else.
+- **All**: the rows above, one per conversation. A thread you follow shows as its Threads row, never also as a New threads row; a mention inside a listed thread or DM is folded into that row, which then reads "Mentions you".
+
+Mutes follow Buzz's Activity: in a muted channel only mentions that pass a mute show (a direct mention or `@channel`, never `@here`), threads there show only for such a mention, DMs always show, and New threads in muted channels sit under their own **Muted channels** heading at the end of that tab.
+
+A row opens its message, in its thread for a reply, with the same `buzz://message` link the Files panel uses. The keyboard chords Buzz's Activity had move here: Ctrl/Cmd+Shift+A opens All, T Threads, M Mentions, K DMs; pressing one again reselects its tab. When Buzz's Activity is turned back on, its chords run first.
+
+### Window store (`src/features/fork/activity-window/`)
+
+One store per session, shared with All files (section 10).
+
+- **Reads** go through `session.snapshotRead`: the relay's verified answer, never merged with live or outgoing events and never admitted to Buzz's unread evidence (which is capped at 4,096 events; filling it from a window would evict what Buzz's badges and Dock count use). Only relay-held events are read, so a send still pending or refused on this device never appears.
+- **Filters**: kinds `[9, 40002, 40008, 40003, 5, 9005, 40099]`, one filter per read, `#h` = at most 100 of your channels (member, not cached, not a huddle), `limit` 500, paged backwards by `until` with a cursor per channel group, taken from relay events only. NIP-01 `until` is inclusive: events are kept by id, so boundaries never duplicate.
+- **Coverage**: the store reads back to the earliest `since` any open page asks for; each page filters by its own window. K2 Activity starts at 3 days, All files at 7.
+- **Thread roots older than the window** are read by id (`ids`, at most 100 per read), with their edits and deletions (`{kinds: [40003, 5, 9005, 40099], "#e": roots}`). A root read this way that the window later reaches moves into the window's events, so it is never counted twice. A read that fails is asked again on the retry.
+- **Own replies**: `{kinds: [9, 40002, 40008], authors: [you], "#e": roots}` for the roots of threads others replied in, so a thread you joined before the window still counts as followed.
+- **Folding**: per channel with 1.0's `foldMessages`, passing `session.relayAuthor`, `session.workflowAuthority` and `session.profiles.owner` (as pins do), so workflow output is attributed and owner deletions apply. The relay's kind 40099 tombstones are applied with the file-version loader's `tombstoned()`, now exported.
+- **Live**: `session.subscribeLive` events of those kinds in the store's channels are added (others ignored). After a reconnect, after the first window or a newly joined channel is read (live events are kept only once a channel is covered), and when a page is shown again, the store re-reads from `min(newest event, now) − LIVE_RESUME_LAG` (the relay's 15-minute timestamp drift plus a minute) to now, paged like any read. Paging takes each page's oldest second as the next `until` and steps past it only when a whole page sits on one second.
+- **Channels**: the channel set is taken again on each read. A newly joined channel is read back over the current window; a channel you left drops out at render.
+- **Failures**: an aborted or stale read ("Stale relay read", a channel turning cached) retries after 1, 2 and 5 seconds, then shows the error with **Retry**.
+- **Ceiling**: 30,000 events, applied to reading older history only; the newest events, new channels and thread roots are always read. Past it, **Load older** says older activity can't be loaded on this device.
+
+### Read marks
+
+Buzz's read marks decide unread through a fork method on `session.unread`, `k2.read(event, rootId)`. It builds the same classification Buzz's own evidence index does (`mentionsViewer`, `audience: agents`, quiet agents) and answers from the saved read state alone: your explicit per-message unread, the message, thread and channel frontiers, the channel catch-up marks and the retention floor (`afterFrontier`). It neither stores the event nor starts lookups. A row is unread when any of its messages is. `k2.followChoice(channelId, rootId)` returns an explicit follow choice, if any. Opening a row opens the conversation, where Buzz marks it read as it always does; K2 Activity writes no read state. The list re-renders on `subscribeSync` and `subscribeInbox`.
+
+### Buzz's Activity
+
+Fork release builds set `BUZZ_BUILD_PLUGINS_OFF=buzz.inbox` (`release.yml`, `release-mac.yml`). The plugin manager (`crates/plugin-manager`) reads it at compile time: a bundled plugin it names is not on by default in that build. Anyone who has not chosen loses Buzz's Activity on update and can turn it back on under Settings → Plugins. Development and test builds keep upstream's defaults, so upstream's tests of Activity still hold.
+
+With Buzz's Activity off: its page, hover preview and badge go; a malformed `buzz://` launch link no longer opens Activity (upstream's `inbox: "off"` path); the chords move to K2 Activity. The Dock and taskbar count stays Buzz's own unread count, which also drives notifications.
+
+`k2.activity` is on by default. Like any plugin turned on for the first time, it is pinned to the sidebar when it starts (upstream's `pinPluginsTurnedOn`); people can unpin it.
+
+### Decided (17 Dec 2026)
+
+A. Mentions including `@channel`/`@here`, thread replies, DMs and new threads in your channels; one list with tabs.
+B. The last 3 days, with Load older.
+C. Buzz's existing read marks.
+D. Buzz's Activity off now (not on by default in fork release builds from `1.0.19-3`).
+E. Placement unchanged: listed under Plugins; people pin it.
+
+## 10. All files
+
+Status: designed 17 Dec 2026 for `1.0.19-3`; revised after the same review.
+
+A page in the existing Files plugin (`k2.files`, page `all-files`, "All files", `primary` so it is listed under Plugins) listing every file and link shared in any channel, thread or DM you are a member of, newest first. It reads the window store (section 9) and builds each channel's list with `channelFiles`, so versions, links and Drive files are found as in the channel Files panel (section 1). `channelFiles` now takes the same fold options as K2 Activity, which also corrects workflow attribution in the channel panel.
+
+- **Which files**: Buzz uploads, Google Drive files (their link lines) and pasted links. Forwarded and sent-to-channel copies are left out.
+- **Rows**: one per version chain, showing its newest version. When the chain, or its oldest file in the window, names an earlier version, **Show earlier versions** opens the chain from the channel's whole-history version store (`file-versions/store.ts`, the one the channel panel and version labels use), so the two never disagree.
+- **Details**: name, type (file type, Link or Google Drive), size when known, who shared it, where (channel or DM name, "in a thread" for a reply) and when.
+- **Open**: a relay upload is downloaded through the host (`downloadNativeMedia`, unless a saved copy is still in place) and its saved copy opened (`openSavedDownload`); in the browser host it downloads. A link or Drive file opens in the browser.
+- **Go to message** opens the message that shared it.
+- **Search and filters**: search by name; filters for type (Documents, Images, Videos, Audio, Links), conversation and person.
+- **Window**: the last 7 days; older files load as you scroll to the end, 7 days at a time. A list that fits without scrolling, or a load that found no more files, shows **Load older** instead, so a quiet team's whole history is never read on its own. New files appear as they are posted.
+
+### Decided (17 Dec 2026)
+
+F. An All files page in the existing Files plugin.
+G. Buzz uploads, Drive files and pasted links.
+H. Newest version per row, earlier versions expandable.
+I. Details, Open and Go to message; search plus type, conversation and person filters.
+J. The last 7 days, loading older as you scroll; new files appear live.
+
 ## Risks and tests
 
 | Upstream file | Edit |
 | --- | --- |
 | `src/features/relay/attachments.ts` | `supersedes` tag from the attachment |
 | `src/features/messages/attachment-draft.ts`, `ComposerAttachments.tsx`, `MessageComposer.tsx` | Version choice and picker, saved with a draft's files so a reload keeps it (since `1.0.6-1`); `MessageComposer` only passes props |
-| `src/bundled/index.ts` | Files, Google Meet, Gmail, Team versions and Manage channels entries |
+| `src/bundled/index.ts` | Files, Google Meet, Gmail, Team versions, Manage channels and K2 Activity entries |
 | `src/features/conversation/contracts.ts`, `ComposerTools.tsx`, `src/features/messages/MessageComposer.tsx` | `attachFiles` for composer tools (Gmail) |
 | `src/features/relay/messages.ts` | Scope tag in `send` and `reply`; forwards drop `supersedes` |
 | `src/features/relay/contracts.ts`, `fold.ts`, `message-order.ts`, `src/features/messages/ChannelTimeline.tsx` | `lastReplyMs` from the thread summary; the channel view sorted by latest activity |
@@ -275,7 +352,11 @@ G. One confirmation listing the channels; per-channel results with Retry failed.
 | `src-tauri/src/identity.rs` | `mod k2_versions` (version reports sealed and opened with the identity key) |
 | `src/bundled/profiles/ProfilePanel.tsx` | **Add to channels…** |
 | `src-tauri/src/relay/validation.rs`, `browser-host/relay-broker.mjs` | Kind 9 accepts `supersedes` claims beside thread references (since `1.0.19-2`) |
-| `src/app/pages.integration.test.mjs` | Checks only the agent activity plugin's accessories (the Files plugin adds its own) |
+| `src/features/relay/unread.ts` | `k2` read marks: `read(event, rootId)` from saved read state, `followChoice` (since `1.0.19-3`) |
+| `crates/plugin-manager/src/lib.rs`, `.github/workflows/release.yml`, `release-mac.yml` | `BUZZ_BUILD_PLUGINS_OFF`: a release build turns named bundled plugins off by default; `k2.activity` manifest, on by default (since `1.0.19-3`) |
+| `src/features/fork/file-versions/files.ts` | `channelFiles` takes fold authors; `tombstoned` exported (since `1.0.19-3`) |
+| `src/app/shell/presentation.ts` | Sidebar icons for K2 Activity and All files (since `1.0.19-3`) |
+| `src/app/pages.integration.test.mjs` | Checks only the agent activity plugin's accessories (the Files plugin adds its own); counts the fork's pages |
 
 - Mutes set in 0.X don't carry over (browser storage vs 1.0's encrypted preference). Users re-mute after moving.
 - The plugin APIs are a preview; plugin code stays thin.
