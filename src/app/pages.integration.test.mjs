@@ -481,8 +481,8 @@ test("the app runtime exposes ready bundled pages and removes them on disable", 
       services.pages.snapshot().some((page) => page.pluginId === "buzz.bestie"),
       false,
     );
-    // Fork (k2alpha): plus the Manage channels, All files and K2 Activity pages.
-    assert.equal(services.pages.snapshot().length, 8);
+    // Fork (k2alpha): plus the Manage channels, All files, Calls and K2 Activity pages.
+    assert.equal(services.pages.snapshot().length, 9);
     await services.plugins.change("enable", "buzz.bestie");
     // Management completion is not activation completion; Cordis still owns import/disposal barriers.
     await vi.waitFor(() =>
@@ -569,8 +569,8 @@ test("the app runtime exposes ready bundled pages and removes them on disable", 
     const projects = services.pages
       .snapshot()
       .find((page) => page.pluginId === "buzz.repos");
-    // Fork (k2alpha): plus the Manage channels, All files and K2 Activity pages.
-    assert.equal(services.pages.snapshot().length, 9);
+    // Fork (k2alpha): plus the Manage channels, All files, Calls and K2 Activity pages.
+    assert.equal(services.pages.snapshot().length, 10);
     assert.equal(projects.pluginId, "buzz.repos");
     assert.equal(projects.id, "repos");
     assert.equal(projects.title, "Repository");
@@ -610,6 +610,7 @@ test("the app runtime exposes ready bundled pages and removes them on disable", 
         "buzz.agents",
         // Fork (k2alpha).
         "k2.files",
+        "k2.google-meet",
         "k2.manage-channels",
         "k2.activity",
         "buzz.inbox",

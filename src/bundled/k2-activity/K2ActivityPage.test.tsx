@@ -177,4 +177,24 @@ describe("K2 Activity page", () => {
     );
     await waitFor(() => expect(selected()).toMatch(/Threads/));
   });
+
+  it("marks rows waiting on you, and the switch shows only those", async () => {
+    const ask = msg("dm", 600, "can you check this?");
+    const fyi = msg("general", 300, "fyi", [["mention-scope", "here"]]);
+    const { relay } = relayWith([ask, fyi]);
+    render(
+      <K2ActivityPage
+        relay={relay as never}
+        navigator={{ open: vi.fn() } as never}
+      />,
+    );
+    await waitFor(() =>
+      expect(screen.getByText(/can you check this/)).toBeTruthy(),
+    );
+    expect(screen.getAllByText(/Waiting on you/).length).toBe(2);
+    expect(screen.getByText(/fyi/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("switch", { name: "Waiting on you" }));
+    expect(screen.queryByText(/fyi/)).toBeNull();
+    expect(screen.getByText(/can you check this/)).toBeTruthy();
+  });
 });

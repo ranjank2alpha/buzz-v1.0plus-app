@@ -17,10 +17,13 @@ import { windowChannels } from "./channels";
 
 export { windowChannels };
 
-/** Messages, diff messages, edits, deletions and the relay's tombstones. */
-export const WINDOW_KINDS = [9, 40002, 40008, 40003, 5, 9005, 40099];
+/** Messages, diff messages, edits, deletions, the relay's tombstones and
+ * reactions (a ✅ answers a message, design section 11). */
+export const WINDOW_KINDS = [9, 40002, 40008, 40003, 5, 9005, 40099, 7];
 const CONTENT_KINDS = [9, 40002, 40008];
 const OVERLAY_KINDS = [40003, 5, 9005, 40099];
+/** NIP-29 channel creation. */
+const CREATION_KIND = 9007;
 /** Channels named in one filter; the relay takes at most 128 values. */
 export const CHANNELS_PER_READ = 100;
 const PAGE = 500;
@@ -68,6 +71,9 @@ export type WindowState = Readonly<{
   roots: ReadonlyMap<string, RelayEvent>;
   /** Roots of threads the viewer replied in, at any time. */
   joined: ReadonlySet<string>;
+  /** Channel creations (kind 9007) in the window, by channel id: the
+   * viewer's channels and open ones the relay shows. */
+  created: ReadonlyMap<string, RelayEvent>;
   /** The ceiling was reached: older history is not read. */
   full: boolean;
   /** Bumped on every change. */
@@ -107,6 +113,7 @@ export function createWindowStore(
   const listeners = new Set<() => void>();
   const events = new Map<string, RelayEvent>();
   const roots = new Map<string, RelayEvent>();
+  const created = new Map<string, RelayEvent>();
   const joined = new Set<string>();
   /** Channels read back to `from`. */
   const covered = new Set<string>();
@@ -120,6 +127,7 @@ export function createWindowStore(
     events,
     roots,
     joined,
+    created,
     full: false,
     revision: 0,
   });
@@ -212,6 +220,25 @@ export function createWindowStore(
     }
   }
 
+  /** Channel creations between `since` and `until`, any channel the relay
+   * lets the viewer see. */
+  async function readCreations(since: number, until: number | undefined) {
+    try {
+      await pages({ kinds: [CREATION_KIND] }, since, until, (event) => {
+        const channel = channelOf(event);
+        if (event.kind !== CREATION_KIND || !channel) return;
+        const known = created.get(channel);
+        if (!known || event.created_at < known.created_at)
+          created.set(channel, event);
+      });
+    } catch (error) {
+      // A relay that refuses this read still lists the viewer's own new
+      // channels from their summaries; the rest of the window stands.
+      if (controller.signal.aborted) throw error;
+    }
+    publish();
+  }
+
   /** Roots of replies whose thread starts before the window, and the roots
    * of every thread others replied in, for the viewer's own replies. */
   async function readThreads(channels: ReadonlySet<string>) {
@@ -285,6 +312,7 @@ export function createWindowStore(
       const first = !Number.isFinite(state.from);
       const target = wanted;
       await readChannels(list, target, first ? undefined : state.from, true);
+      await readCreations(target, first ? undefined : state.from);
       for (const id of list) covered.add(id);
       const full = events.size >= EVENT_CEILING;
       // A first read that reaches the ceiling still sets the window it read.
@@ -299,11 +327,12 @@ export function createWindowStore(
       let newest = state.from;
       for (const event of events.values())
         newest = Math.max(newest, event.created_at);
-      await readChannels(
-        list,
-        Math.max(state.from, Math.min(newest, until) - LIVE_RESUME_LAG),
-        undefined,
+      const recent = Math.max(
+        state.from,
+        Math.min(newest, until) - LIVE_RESUME_LAG,
       );
+      await readChannels(list, recent, undefined);
+      await readCreations(recent, undefined);
       head = false;
       headAt = Date.now();
     }
@@ -446,6 +475,7 @@ const IDLE: WindowState = Object.freeze({
   events: new Map(),
   roots: new Map(),
   joined: new Set<string>(),
+  created: new Map(),
   full: false,
   revision: 0,
 });

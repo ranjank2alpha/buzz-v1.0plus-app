@@ -10,8 +10,9 @@ import type { K2Read } from "../../relay/unread";
 import { mentionScopeOf } from "../mention-scope";
 import { tombstoned, type FoldAuthors } from "../file-versions/files";
 import { windowChannels } from "../activity-window/channels";
+import { isCallContent, JOINED } from "../calls/call";
 
-export type ActivityTab = "all" | "mentions" | "threads" | "dms" | "new";
+export type ActivityTab = "all" | "mentions" | "threads" | "dms" | "channels";
 export const ACTIVITY_TABS: readonly Readonly<{
   id: ActivityTab;
   label: string;
@@ -20,12 +21,12 @@ export const ACTIVITY_TABS: readonly Readonly<{
   { id: "mentions", label: "Mentions" },
   { id: "threads", label: "Threads" },
   { id: "dms", label: "DMs" },
-  { id: "new", label: "New threads" },
+  { id: "channels", label: "New channels" },
 ];
 
 export type ActivityRow = Readonly<{
   key: string;
-  kind: "mention" | "thread" | "dm" | "new";
+  kind: "mention" | "thread" | "dm" | "channel" | "waiting";
   channelId: string;
   /** The thread a reply or thread row belongs to. */
   rootId?: string | undefined;
@@ -34,7 +35,8 @@ export type ActivityRow = Readonly<{
   authorId: string;
   workflowOwnerId?: string | undefined;
   content: string;
-  /** The thread's first message, for thread and new-thread rows. */
+  /** The thread's first message, for thread rows; a new channel's
+   * description. */
   rootContent?: string | undefined;
   createdAt: number;
   /** Messages the row counts in the window. */
@@ -42,8 +44,13 @@ export type ActivityRow = Readonly<{
   unread: boolean;
   /** A mention of the viewer is among the row's messages. */
   mentionsYou: boolean;
-  /** A New threads row in a muted channel. */
-  muted: boolean;
+  /** A New channels row for a channel the viewer has not joined. */
+  joinable: boolean;
+  /** A message the row counts names the viewer and is not answered
+   * (design section 11). */
+  waitingOnYou: boolean;
+  /** A "waiting" row: people the viewer named who have not answered. */
+  waitingOn: readonly string[];
 }>;
 
 export type ActivityInput = Readonly<{
@@ -56,8 +63,17 @@ export type ActivityInput = Readonly<{
   joined: ReadonlySet<string>;
   channels: readonly ChannelSummary[];
   muted: ReadonlySet<string>;
+  /** Channel creations in the window, by channel id. */
+  created: ReadonlyMap<string, RelayEvent>;
+  /** Open channels the viewer can join, as the relay's directory lists them. */
+  directory: readonly Pick<
+    ChannelSummary,
+    "id" | "name" | "description" | "channelType" | "archived"
+  >[];
   read(event: RelayEvent, rootId?: string): K2Read;
   followChoice(channelId: string, rootId: string): boolean | undefined;
+  /** An agent, by its profile; an unknown profile is a person. */
+  isAgent(pubkey: string): boolean;
   authors: FoldAuthors;
 }>;
 
@@ -75,7 +91,13 @@ const newest = (rows: readonly ActivityRow[]) =>
     (a, b) => b.createdAt - a.createdAt || a.key.localeCompare(b.key),
   );
 
-type Counted = Readonly<{ row: ChannelMessage; read: K2Read; here: boolean }>;
+type Counted = Readonly<{
+  row: ChannelMessage;
+  read: K2Read;
+  here: boolean;
+  /** Names the viewer and is not answered. */
+  waiting: boolean;
+}>;
 
 /** One row from a conversation's counted messages, newest first. */
 function rowOf(
@@ -98,7 +120,9 @@ function rowOf(
     count: messages.length,
     unread: messages.some(({ read }) => read.unread),
     mentionsYou: messages.some(({ read }) => read.mentioned),
-    muted: false,
+    joinable: false,
+    waitingOnYou: messages.some(({ waiting }) => waiting),
+    waitingOn: [],
     ...extra,
   });
 }
@@ -122,7 +146,7 @@ export function activityLists(input: ActivityInput): ActivityLists {
   const mentions: ActivityRow[] = [];
   const threads: ActivityRow[] = [];
   const dms: ActivityRow[] = [];
-  const started: ActivityRow[] = [];
+  const waitingRows: ActivityRow[] = [];
   /** Messages a thread or DM row already shows, by id. */
   const shown = new Set<string>();
   for (const [channelId, list] of byChannel) {
@@ -148,15 +172,97 @@ export function activityLists(input: ActivityInput): ActivityLists {
         !row.sentFromThread,
     );
     const rowById = new Map(rows.map((row) => [row.id, row]));
+    const dm = channel.channelType === "dm";
+    const people = (channel.members ?? []).filter(
+      (key) => key !== viewer && !input.isAgent(key),
+    );
+    const oneToOne = dm && people.length === 1;
+    const tagged = (row: ChannelMessage, key: string) =>
+      !!byId
+        .get(row.id)
+        ?.tags.some(([name, value]) => name === "p" && value === key);
+    const ms = (row: ChannelMessage) => row.createdAtMs ?? row.createdAt * 1000;
+    /** `person` answered `row`: a later message of theirs in its thread or
+     * DM (for a top-level channel message, a reply in its thread or a later
+     * top-level message naming its author), or their ✅ on it. */
+    const answered = (person: string, row: ChannelMessage) =>
+      row.reactions.some(
+        (reaction) =>
+          reaction.content === JOINED &&
+          reaction.events.some((event) => event.authorId === person),
+      ) ||
+      rows.some(
+        (later) =>
+          later.authorId === person &&
+          later.id !== row.id &&
+          ms(later) >= ms(row) &&
+          (dm ||
+            (row.threadRootId
+              ? later.threadRootId === row.threadRootId
+              : later.threadRootId === row.id ||
+                (!later.threadRootId && tagged(later, row.authorId)))),
+      );
     const counted = (row: ChannelMessage): Counted | undefined => {
       const event = byId.get(row.id);
       if (!event || row.createdAt < since || !input.events.has(row.id))
         return undefined;
       const read = input.read(event, row.threadRootId);
       if (read.own || read.quiet) return undefined;
-      return { row, read, here: mentionScopeOf(event.tags) === "here" };
+      // Names the viewer: a direct mention, or any message in a one-to-one DM.
+      const names = oneToOne || (read.mentioned && tagged(row, viewer));
+      const waiting =
+        names &&
+        !input.isAgent(row.authorId) &&
+        !isCallContent(row.content) &&
+        !answered(viewer, row);
+      return {
+        row,
+        read,
+        here: mentionScopeOf(event.tags) === "here",
+        waiting,
+      };
     };
-    const dm = channel.channelType === "dm";
+    // The viewer's own messages that name people who have not answered.
+    for (const row of rows) {
+      if (row.authorId !== viewer || row.createdAt < since) continue;
+      const event = byId.get(row.id);
+      if (!event || !input.events.has(row.id) || isCallContent(row.content))
+        continue;
+      if (input.read(event, row.threadRootId).quiet) continue;
+      const named = [
+        ...new Set(
+          event.tags.flatMap(([name, value]) =>
+            name === "p" &&
+            value &&
+            value !== viewer &&
+            !input.isAgent(value) &&
+            (channel.members ?? []).includes(value)
+              ? [value]
+              : [],
+          ),
+        ),
+      ];
+      const pending = named.filter((person) => !answered(person, row));
+      if (!pending.length) continue;
+      waitingRows.push(
+        Object.freeze({
+          key: `waiting:${row.id}`,
+          kind: "waiting" as const,
+          channelId,
+          rootId: row.threadRootId,
+          messageId: row.id,
+          authorId: viewer,
+          content: row.content,
+          createdAt: row.createdAt,
+          count: 1,
+          unread: false,
+          mentionsYou: false,
+          joinable: false,
+          waitingOnYou: false,
+          waitingOn: pending,
+        }),
+      );
+    }
     const isMuted = !dm && muted.has(channelId);
     // A mention that passes a mute: never `@here`.
     const passes = (item: Counted) => !isMuted || item.read.mentioned;
@@ -186,17 +292,6 @@ export function activityLists(input: ActivityInput): ActivityLists {
       group.push(item);
       replies.set(rootId, group);
     }
-    // Every reply in the window but agent coordination, the viewer's
-    // included, for reply counts.
-    const allReplies = new Map<string, ChannelMessage[]>();
-    for (const row of rows) {
-      if (!row.threadRootId || row.createdAt < since) continue;
-      const event = byId.get(row.id);
-      if (!event || input.read(event, row.threadRootId).quiet) continue;
-      const group = allReplies.get(row.threadRootId) ?? [];
-      group.push(row);
-      allReplies.set(row.threadRootId, group);
-    }
     const countedById = new Map(messages.map((item) => [item.row.id, item]));
     for (const [rootId, group] of replies) {
       const root = rowById.get(rootId);
@@ -218,6 +313,8 @@ export function activityLists(input: ActivityInput): ActivityLists {
               mentionsYou:
                 rootItem.read.mentioned ||
                 visible.some(({ read }) => read.mentioned),
+              waitingOnYou:
+                rootItem.waiting || visible.some(({ waiting }) => waiting),
             }
           : {};
       threads.push(
@@ -229,68 +326,100 @@ export function activityLists(input: ActivityInput): ActivityLists {
       );
       for (const item of visible) shown.add(item.row.id);
     }
-    // New threads: roots in the window with at least one reply.
-    for (const root of rows) {
-      if (root.threadRootId || root.createdAt < since) continue;
-      const all = allReplies.get(root.id);
-      if (!all?.length) continue;
-      const event = byId.get(root.id);
-      if (!event) continue;
-      const rootRead = input.read(event);
-      if (rootRead.quiet) continue;
-      // A thread with no reply from someone else is not news; its latest
-      // reply from someone else is what the row shows.
-      const others = replies.get(root.id) ?? [];
-      const latestItem = others[0];
-      if (!latestItem) continue;
-      const latest = latestItem.row;
-      const countedReplies = others.filter(passes);
-      started.push(
-        Object.freeze({
-          key: `new:${channelId}:${root.id}`,
-          kind: "new" as const,
-          channelId,
-          rootId: root.id,
-          messageId: latest.id,
-          authorId: latest.authorId,
-          workflowOwnerId: latest.workflowOwnerId,
-          content: latest.content,
-          rootContent: root.content,
-          createdAt: latest.createdAt,
-          count: all.length,
-          unread:
-            rootRead.unread || countedReplies.some(({ read }) => read.unread),
-          mentionsYou:
-            rootRead.mentioned ||
-            countedReplies.some(({ read }) => read.mentioned),
-          muted: isMuted,
-        }),
-      );
-    }
   }
-  const followed = new Set(threads.map((row) => row.key.slice(7)));
-  const fresh = started.filter(
-    (row) => !followed.has(`${row.channelId}:${row.rootId}`),
-  );
-  const freshShown = fresh.filter((row) => !row.muted);
-  // In All, a mention inside a listed conversation folds into that row.
+  // In All, a mention inside a listed thread or DM folds into that row.
   const listedThread = new Set(
-    [...threads, ...freshShown].map((row) => `${row.channelId}:${row.rootId}`),
+    threads.map((row) => `${row.channelId}:${row.rootId}`),
   );
   const loose = mentions.filter(
     (row) =>
       !shown.has(row.messageId) &&
       !listedThread.has(`${row.channelId}:${row.rootId ?? row.messageId}`),
   );
-  const sortedNew = [
-    ...newest(started.filter((row) => !row.muted)),
-    ...newest(started.filter((row) => row.muted)),
-  ];
+  const channelRows = newChannels(input, channelById);
   return Object.freeze({
     mentions: newest(mentions),
     threads: newest(threads),
     dms: newest(dms),
-    new: sortedNew,
-    all: newest([...dms, ...threads, ...freshShown, ...loose]),
+    channels: channelRows,
+    all: newest([...dms, ...threads, ...loose, ...waitingRows, ...channelRows]),
   });
+}
+
+/** Stream and forum channels created in the window: the viewer's, and open
+ * ones not joined yet. Opening a row opens the channel, which offers Join. */
+function newChannels(
+  input: ActivityInput,
+  mine: ReadonlyMap<string, ChannelSummary>,
+): ActivityRow[] {
+  const { since, viewer } = input;
+  const listed = (type: ChannelSummary["channelType"]) =>
+    type !== "dm" && type !== "solo" && type !== "system";
+  const open = new Map(input.directory.map((channel) => [channel.id, channel]));
+  const rows = new Map<string, ActivityRow>();
+  const add = (
+    channelId: string,
+    channel: Pick<
+      ChannelSummary,
+      "name" | "description" | "channelType" | "archived"
+    > & {
+      huddle?: true | undefined;
+    },
+    creator: string | undefined,
+    createdAt: number | undefined,
+    joinable: boolean,
+  ) => {
+    if (createdAt === undefined || createdAt < since || rows.has(channelId))
+      return;
+    if (!listed(channel.channelType) || channel.archived || channel.huddle)
+      return;
+    if (creator === viewer) return;
+    rows.set(
+      channelId,
+      Object.freeze({
+        key: `channel:${channelId}`,
+        kind: "channel" as const,
+        channelId,
+        messageId: "",
+        authorId: creator ?? "",
+        content: channel.name,
+        rootContent: channel.description,
+        createdAt,
+        count: 0,
+        unread: joinable,
+        mentionsYou: false,
+        joinable,
+        waitingOnYou: false,
+        waitingOn: [],
+      }),
+    );
+  };
+  for (const [channelId, channel] of mine) {
+    const creation = input.created.get(channelId);
+    add(
+      channelId,
+      channel,
+      channel.creator ?? creation?.pubkey,
+      channel.createdAt ?? creation?.created_at,
+      false,
+    );
+  }
+  // Open channels the session already discovered, with their creation.
+  for (const channel of input.channels) {
+    if (mine.has(channel.id) || channel.cached || channel.private) continue;
+    const creation = input.created.get(channel.id);
+    add(
+      channel.id,
+      channel,
+      channel.creator ?? creation?.pubkey,
+      channel.createdAt ?? creation?.created_at,
+      true,
+    );
+  }
+  for (const [channelId, creation] of input.created) {
+    const channel = open.get(channelId);
+    if (channel && !mine.has(channelId))
+      add(channelId, channel, creation.pubkey, creation.created_at, true);
+  }
+  return newest([...rows.values()]);
 }

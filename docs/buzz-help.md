@@ -1058,10 +1058,17 @@ uploads are described under Channels and Limits.
   just above the message box had the newest reply. Only loaded messages move;
   date dividers, the unread line and threads keep posted order.
 - **Google account.** Settings → Google account connects your Google account
-  on this computer, for Google Meet, Gmail and Google Drive. Connect again if
+  on this computer, for Video call, Gmail and Google Drive. Connect again if
   it says something isn't allowed.
-- **Google Meet.** The camera button in a conversation's header starts a
-  Google Meet and posts its link. Use it when Huddle audio is poor.
+- **Video call.** The camera button in a conversation's header starts a
+  video call on Google Meet and rings the people you call: everyone in a DM,
+  or the people you pick in a channel (**Everyone online** picks those with
+  Buzz open). They get a call window with **Join** and **Decline** and a ring
+  for 45 seconds; Decline offers **Can't talk now** and **Call you in 10
+  minutes**. The call's message shows who joined, declined or didn't answer;
+  the caller can **End call**. **Calls** in the sidebar lists missed calls
+  (with **Call back**) and the last 14 days of calls; its count shows missed
+  calls you haven't seen. Use Video call when Huddle audio is poor.
 - **Gmail.** The envelope button in the message box attaches files from your
   Gmail. A channel's menu has **Post an email here**. A message's menu has
   **Send by email**, which becomes **Reply by email** in a thread that started
@@ -1074,11 +1081,15 @@ uploads are described under Channels and Limits.
   it back on under Settings → Plugins). It reads the last three days straight
   from the relay, so nothing is missed: tabs for **All**, **Mentions**
   (including `@channel` and `@here`), **Threads** you started, replied in or
-  follow, **DMs** and **New threads** in your channels. **Load older** goes
+  follow, **DMs** and **New channels**: channels created recently, including
+  open ones you haven't joined (open one to join it). **Load older** goes
   back three more days. Unread follows Buzz's read marks; opening a row marks
-  it read as usual. Ctrl/Cmd+Shift+A, T, M and K open its tabs. From a muted
-  channel only direct mentions and `@channel` show, and its new threads are
-  listed last under **Muted channels**; DMs always show.
+  it read as usual. Ctrl/Cmd+Shift+A, T, M and K open its tabs. A row that
+  names you and that you haven't answered (a reply in its thread or DM, or a
+  ✅ reaction) reads **Waiting on you**; the **Waiting on you** switch shows
+  only those. In All, your own messages that name people who haven't answered
+  read **Waiting on** and their names. From a muted
+  channel only direct mentions and `@channel` show; DMs always show.
 - **All files.** A page listing every file and link shared in your
   conversations in the last seven days, newest first: Buzz uploads, Google
   Drive files and pasted links. Each row shows the newest version; **Show

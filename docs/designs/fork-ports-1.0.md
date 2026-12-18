@@ -1,6 +1,6 @@
 # Design: fork ports to Buzz 1.0
 
-Approved 20 Nov 2026 (Ranjan Kant). Fork: `ranjank2alpha/buzz-v1.0plus-app`, first build `1.0.5-1` on upstream `v1.0.5` (`f315ef5`). Moved to upstream `v1.0.6` (`be9373d`) as `1.0.6-1` on 21 Nov 2026 with no change to the ports. Moved to upstream `v1.0.11` as `1.0.11-1` on 6 Dec 2026, adding Google Meet (section 3). `1.0.11-2` adds channel order by latest activity (section 4) and Gmail (section 5). Moved to upstream `v1.0.14` (`d802d31`) as `1.0.14-1` on 10 Dec 2026, adding the Apple Silicon macOS build; upstream's web link previews (`buzz.web-previews`, on by default) are kept as upstream ships them, and every build is pinned to K2alpha's relay `k2alpha.communities.buzz.xyz` with an empty allowlist (`BUZZ_BUILD_RELAY_POLICY` in `release.yml`): it always opens there, cannot leave it, and cannot join any other relay. Moved to upstream `v1.0.15` (`91f13c5`) as `1.0.15-1` on 10 Dec 2026 with no change to the ports. Moved to upstream `v1.0.17` as `1.0.17-1` on 12 Dec 2026 with no change to the ports. Equal-activity ties in the channel order keep the store's order again (`1.0.15-1` had broken them to `compareMessages`, which moved rows the timeline had placed), and the "Loading older…" label, garbled since `1.0.11-2`, is restored. Upstream's scheduled messages carry the fork's mention-scope tags, and the earlier-version file picker is hidden while editing a scheduled message. `1.0.17-2` adds Google Drive for files over Buzz's limits (section 6). `1.0.17-3` (built, not released) added Team versions (section 7) and Manage channels (section 8). Moved to upstream `v1.0.19` as `1.0.19-1` on 16 Dec 2026, carrying everything in `1.0.17-3`. `1.0.19-2` (17 Dec 2026) lets new file versions send again (section 1). `1.0.19-3` adds K2 Activity (section 9) and All files (section 10), and turns Buzz's Activity off by default in release builds.
+Approved 20 Nov 2026 (Ranjan Kant). Fork: `ranjank2alpha/buzz-v1.0plus-app`, first build `1.0.5-1` on upstream `v1.0.5` (`f315ef5`). Moved to upstream `v1.0.6` (`be9373d`) as `1.0.6-1` on 21 Nov 2026 with no change to the ports. Moved to upstream `v1.0.11` as `1.0.11-1` on 6 Dec 2026, adding Google Meet (section 3). `1.0.11-2` adds channel order by latest activity (section 4) and Gmail (section 5). Moved to upstream `v1.0.14` (`d802d31`) as `1.0.14-1` on 10 Dec 2026, adding the Apple Silicon macOS build; upstream's web link previews (`buzz.web-previews`, on by default) are kept as upstream ships them, and every build is pinned to K2alpha's relay `k2alpha.communities.buzz.xyz` with an empty allowlist (`BUZZ_BUILD_RELAY_POLICY` in `release.yml`): it always opens there, cannot leave it, and cannot join any other relay. Moved to upstream `v1.0.15` (`91f13c5`) as `1.0.15-1` on 10 Dec 2026 with no change to the ports. Moved to upstream `v1.0.17` as `1.0.17-1` on 12 Dec 2026 with no change to the ports. Equal-activity ties in the channel order keep the store's order again (`1.0.15-1` had broken them to `compareMessages`, which moved rows the timeline had placed), and the "Loading older…" label, garbled since `1.0.11-2`, is restored. Upstream's scheduled messages carry the fork's mention-scope tags, and the earlier-version file picker is hidden while editing a scheduled message. `1.0.17-2` adds Google Drive for files over Buzz's limits (section 6). `1.0.17-3` (built, not released) added Team versions (section 7) and Manage channels (section 8). Moved to upstream `v1.0.19` as `1.0.19-1` on 16 Dec 2026, carrying everything in `1.0.17-3`. `1.0.19-2` (17 Dec 2026) lets new file versions send again (section 1). `1.0.19-3` adds K2 Activity (section 9) and All files (section 10), and turns Buzz's Activity off by default in release builds. `1.0.19-4` replaces K2 Activity's New threads with New channels, and adds Waiting on (section 11) and Video call with a Calls page (section 12).
 
 ## Summary
 
@@ -265,10 +265,10 @@ One list with tabs, newest first. Your own messages, membership notices, forward
 - **Mentions**: messages that mention you by Buzz's own rule (`p` tag, a workflow's output only through `buzz:workflow-mention`, and `@channel`), plus `@here` in channels you are in. One row per message.
 - **Threads**: replies by others in threads you follow. Following is your explicit choice when you made one; otherwise you started the thread or replied in it, at any time (an own-reply read by `#e`, below). One row per thread: latest reply and the number of replies in the window; the thread's first message, when it is in the window, adds its own unread or mention to the row.
 - **DMs**: messages by others in DMs (`channelType: "dm"`). One row per DM: latest message and count in the window. A DM is direct, never a separate mention. DMs hidden from the sidebar still show; hiding is a sidebar view.
-- **New threads**: threads started in the window in your channels (a top-level message with at least one reply by someone else; DMs excluded): root, reply count and the latest reply by someone else.
-- **All**: the rows above, one per conversation. A thread you follow shows as its Threads row, never also as a New threads row; a mention inside a listed thread or DM is folded into that row, which then reads "Mentions you".
+- **New channels** (since `1.0.19-4`, in place of New threads): stream and forum channels created in the window, by someone else: the ones you are in, and open ones you have not joined, from the session's channel list (`createdAt`, `creator`) and the window's channel creations (kind 9007, read across the relay; a relay that refuses that read leaves the rest of the window). An open channel not joined counts as unread and reads "not joined"; opening a row opens the channel, which offers Join. Private channels show only when you are in them.
+- **All**: the rows above, one per conversation. A mention inside a listed thread or DM is folded into that row, which then reads "Mentions you".
 
-Mutes follow Buzz's Activity: in a muted channel only mentions that pass a mute show (a direct mention or `@channel`, never `@here`), threads there show only for such a mention, DMs always show, and New threads in muted channels sit under their own **Muted channels** heading at the end of that tab.
+Mutes follow Buzz's Activity: in a muted channel only mentions that pass a mute show (a direct mention or `@channel`, never `@here`), threads there show only for such a mention, and DMs always show.
 
 A row opens its message, in its thread for a reply, with the same `buzz://message` link the Files panel uses. The keyboard chords Buzz's Activity had move here: Ctrl/Cmd+Shift+A opens All, T Threads, M Mentions, K DMs; pressing one again reselects its tab. When Buzz's Activity is turned back on, its chords run first.
 
@@ -277,7 +277,7 @@ A row opens its message, in its thread for a reply, with the same `buzz://messag
 One store per session, shared with All files (section 10).
 
 - **Reads** go through `session.snapshotRead`: the relay's verified answer, never merged with live or outgoing events and never admitted to Buzz's unread evidence (which is capped at 4,096 events; filling it from a window would evict what Buzz's badges and Dock count use). Only relay-held events are read, so a send still pending or refused on this device never appears.
-- **Filters**: kinds `[9, 40002, 40008, 40003, 5, 9005, 40099]`, one filter per read, `#h` = at most 100 of your channels (member, not cached, not a huddle), `limit` 500, paged backwards by `until` with a cursor per channel group, taken from relay events only. NIP-01 `until` is inclusive: events are kept by id, so boundaries never duplicate.
+- **Filters**: kinds `[9, 40002, 40008, 40003, 5, 9005, 40099]` (and, without `#h`, channel creations `9007`), one filter per read, `#h` = at most 100 of your channels (member, not cached, not a huddle), `limit` 500, paged backwards by `until` with a cursor per channel group, taken from relay events only. NIP-01 `until` is inclusive: events are kept by id, so boundaries never duplicate.
 - **Coverage**: the store reads back to the earliest `since` any open page asks for; each page filters by its own window. K2 Activity starts at 3 days, All files at 7.
 - **Thread roots older than the window** are read by id (`ids`, at most 100 per read), with their edits and deletions (`{kinds: [40003, 5, 9005, 40099], "#e": roots}`). A root read this way that the window later reaches moves into the window's events, so it is never counted twice. A read that fails is asked again on the retry.
 - **Own replies**: `{kinds: [9, 40002, 40008], authors: [you], "#e": roots}` for the roots of threads others replied in, so a thread you joined before the window still counts as followed.
@@ -307,6 +307,8 @@ C. Buzz's existing read marks.
 D. Buzz's Activity off now (not on by default in fork release builds from `1.0.19-3`).
 E. Placement unchanged: listed under Plugins; people pin it.
 
+Decided 18 Dec 2026 (`1.0.19-4`), after using `1.0.19-3`: New threads did not show a channel Ashish had created ("Decks for AI slop review"); the tab becomes **New channels**, listing your new channels and open ones not joined yet (1a). Threads stays as built (2a).
+
 ## 10. All files
 
 Status: designed 17 Dec 2026 for `1.0.19-3`; revised after the same review.
@@ -328,6 +330,83 @@ G. Buzz uploads, Drive files and pasted links.
 H. Newest version per row, earlier versions expandable.
 I. Details, Open and Go to message; search plus type, conversation and person filters.
 J. The last 7 days, loading older as you scroll; new files appear live.
+
+## 11. Waiting on
+
+Status: designed 18 Dec 2026 for `1.0.19-4`; revised after EGM review (19 findings for sections 11 and 12, all addressed).
+
+A mark on K2 Activity's rows (section 9) for what still needs an answer. Nothing outside K2 Activity changes: no new tab, nothing in conversations or the sidebar, no upstream file.
+
+- **Waiting on you**: a message from a person that names you, with no answer from you since. "Names you" is a `p` tag for you that Buzz counts as a mention (`k2.read`'s `mentioned`, which already discounts a workflow's attribution tag), without `@channel` or `@here`. In a one-to-one DM every message from the other person names you; in a DM with more people only one that `p`-tags you does. A person is anyone whose profile is not an agent's; an author whose profile has not loaded counts as a person, as Buzz's notifications do. Call messages (section 12) never count: the Calls page covers them. A row is marked when any message it counts is waiting; the mark reads **Waiting on you** beside the row's time.
+- **Answer**: a later message of yours in the same thread (for a top-level message, a reply in its thread, or a later top-level message of yours in that channel that names its author); any later message of yours in the DM; or your ✅ reaction on the message. Reading is not an answer.
+- **Waiting on others** (rows in **All** only): your messages that name people by `p` tag (agents, `@channel` and `@here` excluded). In a DM that is a message that names the other person, since Buzz `p`-tags a DM's people only when you name them. Each named person is tracked separately by the same answer rule from their side; the row shows your message and reads **Waiting on Ashish** (up to three names, then "+N"), and leaves the list when all have answered.
+- **Switch**: **Waiting on you** above the list shows only rows marked Waiting on you, in whichever tab is open. Off when the page opens.
+- **Window**: K2 Activity's own (3 days, Load older); older unanswered items drop off until Load older reaches them. The window store adds kind 7 so ✅ answers are seen (`foldMessages` already groups reactions); they count toward its 30,000-event ceiling, which All files shares.
+
+### Decided (18 Dec 2026)
+
+A. A mark on K2 Activity rows; direct mentions and DMs, not `@channel`/`@here`.
+B. An answer is a later message in the same thread or DM, or a ✅ reaction.
+C. Your unanswered mentions and DMs appear as rows in All, marked Waiting on (names).
+D. People only.
+E. A Waiting on you switch above the list.
+
+## 12. Video call and Calls
+
+Status: designed 18 Dec 2026 for `1.0.19-4`; revised after the same review.
+
+The Google Meet button in a conversation's header becomes **Video call** (`k2.google-meet`, renamed "Video call"; its id stays so people's on/off choice carries over). Meet still carries video and screen sharing; Buzz now rings the people called. Huddles are unchanged. Only the community selected in Buzz rings; others still notify as messages.
+
+### The call message
+
+One ordinary chat message, so every Buzz shows it and no new event kind or upstream file is needed:
+
+- content `Video call · <Meet link>` (exactly; the link `https://meet.google.com/xxx-xxxx-xxx`), with `p` tags (the `mentions` of `messages.send`) for the people rung and for the caller, so one `#p` read finds calls made and received. Each person rung gets Buzz's own mention or DM notification with its sound. At most 31 people can be rung (`mentionTags` takes 32).
+- A message renderer (`registerMessage`) draws it as a call card: **Join**, and each person rung with their state. Other Buzz builds show the text and link.
+- State comes from reactions on the message: ✅ joined and ❌ declined, counted only from people rung; 📴 the call ended, counted only from the caller. If one person has both ✅ and ❌ (two devices), ✅ wins; a removed reaction returns them to Ringing or No answer. Without ✅ or ❌, a person reads **Ringing** for 45 seconds after the message's `created_at`, then **No answer** (someone who joined from the link on another client has no ✅). The card reads **Ended** after 📴, or after 2 hours.
+- The caller's card has **End call**, which stops the ringing and marks the card ended; the Meet itself stays open until its people leave.
+- **Join** opens the Meet in the browser (`plugin:opener|open_url`; `window.open` on the browser host) first, then reacts ✅ if you were rung; a reaction that fails (read-only channel, message not loaded) is not retried. Someone not rung joins without reacting.
+
+### Placing a call (desktop only: Meet creation is native)
+
+- **DM**: rings every person in it; agents are never rung.
+- **Channel**: a dialog lists the channel's people (agents excluded) with checkboxes and **Everyone online**, which picks members whose presence is `online` or `away` (Buzz is open). The dialog asks for each member's presence when it opens; Everyone online is unavailable until statuses arrive. More than 31 picked shows a message instead of calling. Calling no one posts the call without ringing.
+- Sign-in and Meet creation stay as today (`google_meet_create`, the caller's Google account, Meet's own access setting: k2alpha.ai accounts join directly; a caller signed in with another account makes k2alpha.ai people ask to join). A send refused or deferred while offline shows "Couldn't place the call" with the link.
+
+### Ringing
+
+A bundled app overlay (`pages.registerOverlay`) in the same plugin, mounted in the main window:
+
+- It hears call messages through `session.subscribeLive(…, { replay: true })`, so a call placed shortly before Buzz opened or reconnected still arrives, and the message is in the session's recent events where `messages.react` finds it.
+- It rings for a call that names you, is from someone else, has no ✅ or ❌ from you and no 📴, and whose `created_at` is within 2 minutes before and 30 seconds after this computer's clock (as Buzz's notifications allow for skew). Ringing lasts 45 seconds from when this computer heard it, so a slow clock or a delayed send still rings in full. A call found by the first read when Buzz starts also rings if it is under 45 seconds old.
+- While ringing: a call window with the caller's name and picture, **Join** and **Decline**, and Buzz's huddle ring (`/sounds/huddle-ping.m4a`, repeating as Huddles do). If the main window is minimised or hidden, it is shown again without taking focus (`unminimize`, `show`; the main window already may). Buzz's own notification for the message is the system notification.
+- **Decline** reacts ❌ and offers **Can't talk now** and **Call you in 10 minutes**, which post as your message (in the DM, or as a reply in the call's thread in a channel). If the reaction fails, the conversation opens.
+- Ringing stops on Join, Decline, 📴, a ✅ or ❌ from your other device, or 45 seconds.
+
+### Calls page (`k2.google-meet`, page `calls`, "Calls")
+
+- A `badge` with the number of missed calls not yet seen, Buzz's count bubble. Buzz draws page badges only for pinned plugins, so the plugin pins itself once on this device (when the person has saved pins without it), placed by name among the other pins; they can unpin it.
+- **Missed** at the top, each with **Call back** (a new call to the same conversation and person) and **Go to conversation**; below, the last 14 days of calls made and received with their state.
+- A missed call (you were rung, no ✅ or ❌ from you, older than 45 seconds) stops counting when you open the page (a seen time kept on this device), call back, or send a later message in that conversation.
+- The card, the overlay and the page run on the desktop and in the browser host; only placing a call needs the desktop.
+
+### Calls store (`src/features/fork/calls/`)
+
+One per session, independent of the window store so the badge and ringing need no large read. Read through `snapshotRead`:
+
+- `{kinds: [9], "#p": [you], since: 14 days}`, keeping call messages; paged until an empty page, since the relay can return short pages after access filtering.
+- `{kinds: [7], "#e": calls}` for their reactions, and `{kinds: [5], "#e": reactions}` for reactions removed.
+- For each missed call, `{kinds: [9], authors: [you], "#h": [its conversation], since: the call, limit: 1}` to see whether you have written there since.
+- `session.subscribeLive` adds new call messages, reactions and your later messages.
+
+### Decided (18 Dec 2026)
+
+F. In a DM, everyone is rung; in a channel, the caller picks who.
+G. A call window with sound for 45 seconds, plus Buzz's notification.
+H. The caller sees Declined; two optional quick replies.
+I. A Calls page in the Video call plugin with a missed-call count in the sidebar; missed first, then a 14-day call log.
+J. Meet's default access for k2alpha.ai.
+K. One call message with Join and live state.
 
 ## Risks and tests
 
@@ -355,7 +434,8 @@ J. The last 7 days, loading older as you scroll; new files appear live.
 | `src/features/relay/unread.ts` | `k2` read marks: `read(event, rootId)` from saved read state, `followChoice` (since `1.0.19-3`) |
 | `crates/plugin-manager/src/lib.rs`, `.github/workflows/release.yml`, `release-mac.yml` | `BUZZ_BUILD_PLUGINS_OFF`: a release build turns named bundled plugins off by default; `k2.activity` manifest, on by default (since `1.0.19-3`) |
 | `src/features/fork/file-versions/files.ts` | `channelFiles` takes fold authors; `tombstoned` exported (since `1.0.19-3`) |
-| `src/app/shell/presentation.ts` | Sidebar icons for K2 Activity and All files (since `1.0.19-3`) |
+| `src/app/shell/presentation.ts` | Sidebar icons for K2 Activity and All files (since `1.0.19-3`) and Calls (since `1.0.19-4`) |
+| `src/app/shell/plugin-pins.ts` (read and written, not edited) | Video call pins itself once so the Calls count shows (since `1.0.19-4`) |
 | `src/app/pages.integration.test.mjs` | Checks only the agent activity plugin's accessories (the Files plugin adds its own); counts the fork's pages |
 
 - Mutes set in 0.X don't carry over (browser storage vs 1.0's encrypted preference). Users re-mute after moving.

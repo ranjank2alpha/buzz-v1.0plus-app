@@ -8,6 +8,7 @@ import {
   GearIcon,
   LightningIcon,
   PaperclipIcon,
+  PhoneIcon,
   RobotIcon,
   SendIcon,
   StorefrontIcon,
@@ -62,6 +63,7 @@ const bundledIcons = new Map<string, typeof BrowserIcon>([
   // Fork (k2alpha).
   ["k2.activity/activity", BellIcon],
   ["k2.files/all-files", PaperclipIcon],
+  ["k2.google-meet/calls", PhoneIcon],
 ]);
 /** The plugins pinned to the sidebar's Plugins card, in the person's order.
  * Before they ever choose, every built-in plugin that's on is a pin, A–Z,

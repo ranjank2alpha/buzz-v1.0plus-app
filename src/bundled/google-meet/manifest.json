@@ -1,7 +1,7 @@
 {
   "id": "k2.google-meet",
-  "name": "Google Meet",
+  "name": "Video call",
   "apiVersion": 1,
-  "description": "Start a Google Meet from any channel or DM and post its join link there.",
+  "description": "Video calls that ring: start a Google Meet from any channel or DM, ring the people you call, and see missed calls on the Calls page.",
   "discovery": { "category": "productivity" }
 }

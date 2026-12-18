@@ -36,13 +36,18 @@
   border-bottom: 1px solid var(--border-standard);
 }
 
-.heading {
-  margin: 0;
-  padding: var(--space-3) var(--space-panel-inset) var(--space-1);
-}
-
 .footer {
   display: flex;
   justify-content: center;
   padding: var(--space-3) var(--space-panel-inset);
+}
+
+.switch {
+  margin-inline-start: auto;
+  padding-inline-start: var(--space-2);
+}
+
+.waiting {
+  color: var(--text-accent, var(--text-standard));
+  font-weight: var(--font-weight-semibold);
 }

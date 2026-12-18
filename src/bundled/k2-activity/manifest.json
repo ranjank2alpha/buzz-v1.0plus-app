@@ -2,6 +2,6 @@
   "id": "k2.activity",
   "name": "K2 Activity",
   "apiVersion": 1,
-  "description": "Mentions, thread replies, DMs and new threads from the last few days, read from the relay.",
+  "description": "Mentions, thread replies, DMs and new channels from the last few days, read from the relay.",
   "discovery": { "category": "communication" }
 }

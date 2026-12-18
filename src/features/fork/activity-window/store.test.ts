@@ -356,6 +356,31 @@ describe("activity window store", () => {
     store.dispose();
   });
 
+  it("reads channel creations in the window, and stands without them", async () => {
+    const made = event("new-open", NOW - 100, { kind: 9007 });
+    const old = event("old", NOW - 5 * 86_400, { kind: 9007 });
+    const { session } = fakeSession([channel("a")], [made, old]);
+    const store = createWindowStore(session, () => NOW);
+    store.cover(NOW - 86_400);
+    await settle(store);
+    expect([...store.snapshot().created.keys()]).toEqual(["new-open"]);
+    store.dispose();
+    // A relay that refuses the read leaves the rest of the window.
+    const recent = event("a", NOW - 10);
+    const refusing = fakeSession([channel("a")], [recent]);
+    const read = refusing.session.snapshotRead;
+    refusing.session.snapshotRead = vi.fn(async (filters) => {
+      if (filters[0]?.kinds?.includes(9007)) throw new Error("blocked");
+      return read(filters);
+    });
+    const other = createWindowStore(refusing.session, () => NOW);
+    other.cover(NOW - 86_400);
+    await settle(other);
+    expect(other.snapshot().status).toBe("ready");
+    expect(other.snapshot().events.has(recent.id)).toBe(true);
+    other.dispose();
+  });
+
   it("retries a failed read, then reports the error with Retry", async () => {
     vi.useFakeTimers();
     try {

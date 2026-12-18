@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { callText } from "../../features/fork/calls/call";
 
 export type GoogleMeeting = Readonly<{
   meetingUri: string;
@@ -21,6 +22,6 @@ export const message = (error: unknown) =>
       ? error.message
       : "Something went wrong. Try again.";
 
-/** The message posted in the conversation. */
+/** The call message posted in the conversation (design section 12). */
 export const meetingText = (meeting: GoogleMeeting) =>
-  `Started a Google Meet: ${meeting.meetingUri}`;
+  callText(meeting.meetingUri);

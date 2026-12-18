@@ -32,15 +32,28 @@ import {
   PanelHeader,
   PanelHeaderLabel,
 } from "../../shared/design-system/ui/PanelHeader";
+import { Switch } from "../../shared/design-system/ui/Switch";
 import { Tabs } from "../../shared/design-system/ui/Tabs";
 import { dmLabel } from "../inbox/dm-label";
 import { useActivityMutes } from "../inbox/useActivityMutes";
 import { messageLink } from "../files/links";
+import { conversationTarget } from "../../features/channel-navigation/routes";
 import styles from "./K2Activity.module.css";
 
 /** Days the page opens on, and each Load older adds. */
 export const ACTIVITY_DAYS = 3;
 const DAY = 86_400;
+const noSubscribe = () => () => {};
+const NO_CHANNELS: readonly never[] = Object.freeze([]);
+const noChannels = () => NO_CHANNELS;
+
+function channelTarget(scope: string, channelId: string) {
+  try {
+    return conversationTarget(scope, channelId);
+  } catch {
+    return undefined;
+  }
+}
 
 /** Counts a source's notifications, so a memo can depend on them. */
 function useSignal(subscribe: (listener: () => void) => () => void) {
@@ -75,6 +88,7 @@ export function K2ActivityPage({
       key={`${connection.scope}:${connection.generation}`}
       session={connection.session}
       viewer={connection.session.viewer}
+      scope={connection.scope ?? ""}
       origin={connection.origin}
       navigator={navigator}
       routed={routed}
@@ -106,6 +120,7 @@ function Frame({ children }: { children: ReactNode }) {
 function ActivityView({
   session,
   viewer,
+  scope,
   origin,
   navigator,
   routed,
@@ -113,6 +128,8 @@ function ActivityView({
 }: {
   session: RelaySession;
   viewer: string;
+  /** The persistence partition, `origin:viewer`. */
+  scope: string;
   origin: string | undefined;
   navigator: Navigation;
   routed: ActivityTab | undefined;
@@ -140,10 +157,47 @@ function ActivityView({
   );
   const name = useIdentityNames(session.names);
   const muted = useActivityMutes(session);
+  // Open channels the viewer can join, read once for New channels.
+  const directory = useSyncExternalStore(
+    session.channels.subscribeDirectory ?? noSubscribe,
+    session.channels.openDirectory ?? noChannels,
+    session.channels.openDirectory ?? noChannels,
+  );
+  useEffect(() => {
+    const controller = new AbortController();
+    void session.channels
+      .readDirectory?.({ signal: controller.signal })
+      .catch(() => {});
+    return () => controller.abort();
+  }, [session]);
   // Read marks change without new events: re-read them on Buzz's signals.
   const readRevision = useSignal(session.unread.subscribeSync);
   const inboxRevision = useSignal(session.unread.subscribeInbox);
   const marks = session.unread.k2;
+  // Agents decide Waiting on; the lists depend on which keys are agents, not
+  // on every profile that loads.
+  const agentKeys = [...profiles]
+    .filter(([, profile]) => profile.isAgent)
+    .map(([key]) => key)
+    .sort()
+    .join(",");
+  const agentSet = useMemo(
+    () => new Set(agentKeys ? agentKeys.split(",") : []),
+    [agentKeys],
+  );
+  // DM members' profiles say which DMs are one-to-one.
+  const dmMembers = list.channels
+    .filter((channel) => channel.channelType === "dm")
+    .flatMap((channel) => channel.members ?? [])
+    .filter((key, index, all) => all.indexOf(key) === index)
+    .sort()
+    .join(",");
+  useEffect(() => {
+    if (dmMembers)
+      void session.profiles
+        .ensure(dmMembers.split(","), "background")
+        .catch(() => {});
+  }, [dmMembers, session]);
   // `state` is new whenever the store's events change; the two revisions
   // stand for read-state changes, which `marks.read` reads.
   // biome-ignore lint/correctness/useExhaustiveDependencies: see above
@@ -158,8 +212,11 @@ function ActivityView({
             joined: state.joined,
             channels: list.channels,
             muted,
+            created: state.created,
+            directory,
             read: marks.read,
             followChoice: marks.followChoice,
+            isAgent: (key) => agentSet.has(key),
             authors: session,
           })
         : undefined,
@@ -170,14 +227,20 @@ function ActivityView({
       state,
       list,
       muted,
+      directory,
+      agentSet,
       session,
       readRevision,
       inboxRevision,
     ],
   );
-  const rows = lists?.[tab] ?? [];
+  const [onlyWaiting, setOnlyWaiting] = useState(false);
+  const rows = useMemo(() => {
+    const tabRows = lists?.[tab] ?? [];
+    return onlyWaiting ? tabRows.filter((row) => row.waitingOnYou) : tabRows;
+  }, [lists, tab, onlyWaiting]);
   const people = useMemo(
-    () => [...new Set(rows.map((row) => row.authorId))],
+    () => [...new Set(rows.flatMap((row) => [row.authorId, ...row.waitingOn]))],
     [rows],
   );
   useEffect(() => {
@@ -189,12 +252,18 @@ function ActivityView({
     [list],
   );
   const open = (row: ActivityRow) => {
+    // A new channel opens itself, where an open one offers Join.
     const target =
-      origin &&
-      buzzLinkTarget(messageLink(row.channelId, row.messageId, row.rootId), {
-        viewer,
-        communityOrigin: origin,
-      });
+      row.kind === "channel"
+        ? channelTarget(scope, row.channelId)
+        : origin &&
+          buzzLinkTarget(
+            messageLink(row.channelId, row.messageId, row.rootId),
+            {
+              viewer,
+              communityOrigin: origin,
+            },
+          );
     if (target) void navigator.open(target);
   };
   const counts = lists
@@ -207,7 +276,6 @@ function ActivityView({
     : {};
   const loading = state.status === "loading" || state.status === "idle";
   const covered = state.from <= since;
-  const mutedStart = tab === "new" ? rows.findIndex((row) => row.muted) : -1;
   return (
     <Frame>
       <div className={styles.toolbar}>
@@ -234,6 +302,13 @@ function ActivityView({
               : {}),
           }))}
         />
+        <div className={styles.switch}>
+          <Switch
+            label="Waiting on you"
+            checked={onlyWaiting}
+            onCheckedChange={setOnlyWaiting}
+          />
+        </div>
       </div>
       {!marks ? (
         <p role="status" className={styles.notice}>
@@ -249,18 +324,14 @@ function ActivityView({
           )}
           {rows.length ? (
             <ul className={styles.list} aria-label={`${tab} activity`}>
-              {rows.map((row, index) => (
+              {rows.map((row) => (
                 <li key={row.key} className={styles.row}>
-                  {index === mutedStart && (
-                    <h3
-                      className={`text-label-sm text-subtle ${styles.heading}`}
-                    >
-                      Muted channels
-                    </h3>
-                  )}
                   <Row
                     row={row}
                     channel={channels.get(row.channelId)}
+                    joinName={
+                      directory.find((item) => item.id === row.channelId)?.name
+                    }
                     viewer={viewer}
                     profile={profiles.get(row.authorId)}
                     profiles={profiles}
@@ -309,9 +380,12 @@ function Row({
   name,
   media,
   open,
+  joinName,
 }: {
   row: ActivityRow;
   channel: ChannelSummary | undefined;
+  /** An open channel's name, from the directory, when the viewer isn't in it. */
+  joinName?: string | undefined;
   viewer: string;
   profile: Profile | undefined;
   profiles: ReadonlyMap<string, Profile>;
@@ -320,6 +394,41 @@ function Row({
   open(): void;
 }) {
   const sender = name(row.authorId, profile?.name ?? "Someone");
+  if (row.kind === "channel") {
+    const title = channel
+      ? channelText(channel)
+      : `#${joinName ?? row.content}`;
+    return (
+      <MessageListRow
+        aria-label={`Open ${title}`}
+        onClick={open}
+        unread={row.unread}
+        avatar={
+          <Avatar
+            size="fill"
+            alt=""
+            fallback={sender}
+            src={avatarMedia(profile?.picture, media)}
+            shape={profile?.isAgent ? "squircle" : "circle"}
+          />
+        }
+        sender={title}
+        source={
+          row.joinable
+            ? `New channel by ${sender} · not joined`
+            : `New channel by ${sender}`
+        }
+        time={relativeTimestamp(row.createdAt)}
+        preview={
+          row.rootContent
+            ? messagePreview(row.rootContent, { limit: 280 })
+            : row.joinable
+              ? "Open it to join."
+              : "You're a member."
+        }
+      />
+    );
+  }
   const where = !channel
     ? "a conversation"
     : channel.channelType === "dm"
@@ -330,11 +439,42 @@ function Row({
         )
       : channelText(channel);
   const source =
-    row.kind === "thread" || row.kind === "new"
+    row.kind === "thread"
       ? `Thread in ${where}`
       : row.rootId
         ? `Reply in ${where}`
         : where;
+  if (row.kind === "waiting") {
+    const names = row.waitingOn.map((key) =>
+      name(key, profiles.get(key)?.name ?? "Someone"),
+    );
+    const shown =
+      names.slice(0, 3).join(", ") +
+      (names.length > 3 ? ` +${names.length - 3}` : "");
+    return (
+      <MessageListRow
+        aria-label={`Open your message in ${where}, waiting on ${shown}`}
+        onClick={open}
+        avatar={
+          <Avatar
+            size="fill"
+            alt=""
+            fallback={sender}
+            src={avatarMedia(profile?.picture, media)}
+          />
+        }
+        sender="You"
+        source={row.rootId ? `Reply in ${where}` : where}
+        time={
+          <>
+            {relativeTimestamp(row.createdAt)}
+            <span className={styles.waiting}> · Waiting on {shown}</span>
+          </>
+        }
+        preview={messagePreview(row.content, { limit: 280 })}
+      />
+    );
+  }
   const more = row.count > 1 ? ` · ${row.count} messages` : "";
   const mention =
     row.mentionsYou && row.kind !== "mention" ? " · Mentions you" : "";
@@ -358,7 +498,16 @@ function Row({
       }
       sender={sender}
       source={`${source}${more}${mention}`}
-      time={relativeTimestamp(row.createdAt)}
+      time={
+        row.waitingOnYou ? (
+          <>
+            {relativeTimestamp(row.createdAt)}
+            <span className={styles.waiting}> · Waiting on you</span>
+          </>
+        ) : (
+          relativeTimestamp(row.createdAt)
+        )
+      }
       preview={`${rootLine}${messagePreview(row.content, { limit: 280 })}`}
     />
   );

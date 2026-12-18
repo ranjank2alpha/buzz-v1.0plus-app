@@ -67,6 +67,9 @@ function input(
     follows = new Map<string, boolean>(),
     muted = [],
     channels = [channel("general"), channel("dm", { channelType: "dm" })],
+    created = [],
+    directory = [],
+    agents = [],
   }: {
     read?: Set<string>;
     roots?: RelayEvent[];
@@ -74,6 +77,9 @@ function input(
     follows?: Map<string, boolean>;
     muted?: string[];
     channels?: ChannelSummary[];
+    created?: RelayEvent[];
+    directory?: ActivityInput["directory"];
+    agents?: string[];
   } = {},
 ): ActivityInput {
   return {
@@ -84,6 +90,8 @@ function input(
     joined: new Set(joined),
     channels,
     muted: new Set(muted),
+    created: new Map(created.map((event) => [event.tags[0]?.[1] ?? "", event])),
+    directory,
     read: (event): K2Read => {
       const own = event.pubkey === viewer;
       const quiet = event.tags.some(
@@ -103,6 +111,7 @@ function input(
       };
     },
     followChoice: (_channel, rootId) => follows.get(rootId),
+    isAgent: (key) => agents.includes(key),
     authors: {},
   };
 }
@@ -190,31 +199,6 @@ describe("K2 Activity lists", () => {
     expect(lists.mentions).toEqual([]);
   });
 
-  it("lists new threads with replies; muted channels last, under their own heading", () => {
-    const root = msg("general", 1100);
-    const reply = msg("general", 1200, { author: bob, root });
-    const lonely = msg("general", 1150);
-    const mutedRoot = msg("quiet", 1300);
-    const mutedReply = msg("quiet", 1400, { author: bob, root: mutedRoot });
-    const old = msg("general", 500);
-    const lateReply = msg("general", 1500, { author: bob, root: old });
-    const lists = activityLists(
-      input([root, reply, lonely, mutedRoot, mutedReply, lateReply], {
-        roots: [old],
-        muted: ["quiet"],
-        channels: [channel("general"), channel("quiet")],
-      }),
-    );
-    expect(keys(lists.new)).toEqual([
-      `new:general:${root.id}`,
-      `new:quiet:${mutedRoot.id}`,
-    ]);
-    expect(lists.new.map((row) => row.muted)).toEqual([false, true]);
-    expect(lists.new[0]).toMatchObject({ count: 1, messageId: reply.id });
-    // A muted channel's new thread is not in All.
-    expect(keys(lists.all)).toEqual([`new:general:${root.id}`]);
-  });
-
   it("applies mutes as Buzz's Activity does: only mentions that pass a mute", () => {
     const root = msg("quiet", 1100, { author: viewer });
     const plain = msg("quiet", 1200, { author: bob, root });
@@ -248,8 +232,6 @@ describe("K2 Activity lists", () => {
       `thread:general:${root.id}`,
     ]);
     expect(lists.all[2]).toMatchObject({ mentionsYou: true });
-    // The New threads tab still lists it.
-    expect(keys(lists.new)).toEqual([`new:general:${root.id}`]);
   });
 
   it("drops messages the relay tombstoned, and conversations no longer listed", () => {
@@ -271,7 +253,6 @@ describe("K2 Activity lists", () => {
     const root = msg("general", 1100, { tags: [["p", viewer]] });
     const reply = msg("general", 1200, { author: bob, root });
     const lists = activityLists(input([root, reply], { roots: [root] }));
-    expect(keys(lists.new)).toEqual([`new:general:${root.id}`]);
     expect(keys(lists.mentions)).toEqual([`mention:${root.id}`]);
   });
 
@@ -288,29 +269,6 @@ describe("K2 Activity lists", () => {
       }),
     );
     expect(lists.all).toEqual([]);
-    expect(lists.new).toEqual([]);
-  });
-
-  it("lists no new thread whose replies are the viewer's own or agent coordination", () => {
-    const root = msg("general", 1100);
-    const mine = msg("general", 1200, { author: viewer, root });
-    const agents = msg("general", 1300, {
-      author: bob,
-      root,
-      tags: [["audience", "agents"]],
-    });
-    const other = msg("general", 1150);
-    const real = msg("general", 1160, { author: bob, root: other });
-    const later = msg("general", 1170, {
-      author: bob,
-      root: other,
-      tags: [["audience", "agents"]],
-    });
-    const lists = activityLists(
-      input([root, mine, agents, other, real, later]),
-    );
-    expect(keys(lists.new)).toEqual([`new:general:${other.id}`]);
-    expect(lists.new[0]).toMatchObject({ messageId: real.id, count: 1 });
   });
 
   it("gives a followed thread's row its first message's mention", () => {
@@ -325,5 +283,182 @@ describe("K2 Activity lists", () => {
     );
     expect(keys(lists.all)).toEqual([`thread:general:${root.id}`]);
     expect(lists.all[0]).toMatchObject({ mentionsYou: true, unread: true });
+  });
+
+  it("lists new channels: the viewer's, and open ones not joined yet", () => {
+    const creation = (channelId: string, at: number, author = alice) =>
+      ({
+        id: id(),
+        pubkey: author,
+        created_at: at,
+        kind: 9007,
+        content: "",
+        tags: [["h", channelId]],
+        sig: "",
+      }) as RelayEvent;
+    const lists = activityLists(
+      input([], {
+        channels: [
+          channel("general", { createdAt: 500 }),
+          channel("decks", { createdAt: 1200, creator: alice }),
+          channel("mine", { createdAt: 1300, creator: viewer }),
+          channel("chat", { createdAt: 1400, channelType: "dm" }),
+          // Discovered open channels the viewer is not in.
+          channel("roadmap", {
+            createdAt: 1450,
+            creator: bob,
+            members: [alice, bob],
+          }),
+          channel("secret", {
+            createdAt: 1460,
+            private: true,
+            members: [alice],
+          }),
+        ],
+        created: [
+          creation("slop-review", 1500, bob),
+          creation("private-elsewhere", 1600),
+          creation("old-open", 900),
+        ],
+        directory: [
+          { id: "slop-review", name: "Decks for AI slop review" },
+          { id: "old-open", name: "old" },
+        ],
+      }),
+    );
+    expect(keys(lists.channels)).toEqual([
+      "channel:slop-review",
+      "channel:roadmap",
+      "channel:decks",
+    ]);
+    expect(lists.channels.map((row) => row.joinable)).toEqual([
+      true,
+      true,
+      false,
+    ]);
+    expect(lists.channels[0]).toMatchObject({
+      authorId: bob,
+      content: "Decks for AI slop review",
+      unread: true,
+    });
+    expect(keys(lists.all)).toEqual([
+      "channel:slop-review",
+      "channel:roadmap",
+      "channel:decks",
+    ]);
+  });
+
+  it("marks what waits on you until you answer in its thread or DM, or with ✅", () => {
+    const solo = channel("pair", {
+      channelType: "dm",
+      members: [viewer, alice],
+    });
+    const group = channel("group", {
+      channelType: "dm",
+      members: [viewer, alice, bob],
+    });
+    const general = channel("general");
+    const dmAsk = msg("pair", 1100);
+    const groupChat = msg("group", 1110);
+    const groupAsk = msg("group", 1120, { tags: [["p", viewer]] });
+    const mention = msg("general", 1200, { tags: [["p", viewer]] });
+    const answeredInThread = msg("general", 1300, { tags: [["p", viewer]] });
+    const reply = msg("general", 1310, {
+      author: viewer,
+      root: answeredInThread,
+    });
+    const ticked = msg("general", 1400, { tags: [["p", viewer]] });
+    const tick = {
+      ...msg("general", 1410, { author: viewer }),
+      kind: 7,
+      content: "✅",
+      tags: [
+        ["h", "general"],
+        ["e", ticked.id],
+        ["p", alice],
+      ],
+    } as RelayEvent;
+    const topLevel = msg("general", 1500, {
+      author: bob,
+      tags: [["p", viewer]],
+    });
+    const answer = msg("general", 1510, {
+      author: viewer,
+      tags: [["p", bob]],
+    });
+    const agentAsk = msg("general", 1600, {
+      author: "9".repeat(64),
+      tags: [["p", viewer]],
+    });
+    const call = msg("general", 1700, {
+      content: "Video call · https://meet.google.com/abc-defg-hij",
+      tags: [["p", viewer]],
+    });
+    const lists = activityLists(
+      input(
+        [
+          dmAsk,
+          groupChat,
+          groupAsk,
+          mention,
+          answeredInThread,
+          reply,
+          ticked,
+          tick,
+          topLevel,
+          answer,
+          agentAsk,
+          call,
+        ],
+        {
+          channels: [
+            solo,
+            group,
+            { ...general, members: [viewer, alice, bob, "9".repeat(64)] },
+          ],
+          agents: ["9".repeat(64)],
+        },
+      ),
+    );
+    const waiting = (rows: readonly { key: string; waitingOnYou: boolean }[]) =>
+      rows.filter((row) => row.waitingOnYou).map((row) => row.key);
+    expect(waiting(lists.dms)).toEqual(["dm:group", "dm:pair"]);
+    expect(waiting(lists.mentions)).toEqual([`mention:${mention.id}`]);
+    // A group DM's chat that doesn't name you never waits on you.
+    const groupOnly = activityLists(input([groupChat], { channels: [group] }));
+    expect(waiting(groupOnly.dms)).toEqual([]);
+  });
+
+  it("lists your messages that wait on others, per person", () => {
+    const ask = msg("general", 1100, {
+      author: viewer,
+      tags: [
+        ["p", alice],
+        ["p", bob],
+      ],
+    });
+    const aliceReply = msg("general", 1200, { root: ask });
+    const dmAsk = msg("dm", 1300, { author: viewer, tags: [["p", alice]] });
+    const dmPlain = msg("dm", 1400, { author: viewer });
+    const toAgent = msg("general", 1500, {
+      author: viewer,
+      tags: [["p", "9".repeat(64)]],
+    });
+    const lists = activityLists(
+      input([ask, aliceReply, dmAsk, dmPlain, toAgent], {
+        agents: ["9".repeat(64)],
+        channels: [
+          channel("general", {
+            members: [viewer, alice, bob, "9".repeat(64)],
+          }),
+          channel("dm", { channelType: "dm", members: [viewer, alice] }),
+        ],
+      }),
+    );
+    const rows = lists.all.filter((row) => row.kind === "waiting");
+    expect(rows.map((row) => [row.messageId, row.waitingOn])).toEqual([
+      [dmAsk.id, [alice]],
+      [ask.id, [bob]],
+    ]);
   });
 });
