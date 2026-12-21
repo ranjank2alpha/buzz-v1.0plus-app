@@ -121,8 +121,13 @@ import {
 import { channelIcon } from "../channels/channel-icon";
 import { channelIconClass } from "../../shared/inline-reference";
 import { useVoiceCapture } from "./useVoiceCapture";
+import { registerPendingSave, useUnsavedEdits } from "./unsaved-edits";
 import { ComposerAttachments } from "./ComposerAttachments";
-import { ComposerLinkPreviews, useSettledLinks } from "./ComposerLinkPreviews";
+import {
+  ComposerLinkPreviews,
+  draftLinkSource,
+  useSettledLinks,
+} from "./ComposerLinkPreviews";
 import {
   attachmentDraft,
   MAX_ATTACHMENT_FILES,
@@ -137,6 +142,7 @@ import {
 } from "./background-upload";
 import { BackgroundUploadStatus } from "./BackgroundUploadStatus";
 import { splitPartition } from "../relay/partition";
+import { selectProfiles } from "../relay/profile-selection";
 import {
   attachmentMarkdown,
   imetaAttachments,
@@ -1213,6 +1219,8 @@ function Composer({
     setPicksSnapshot(snapshot);
   }, []);
   const unsavedDraft = useRef(false);
+  /** Whether this submission composer's latest text failed to save. */
+  const [submissionUnsaved, setSubmissionUnsaved] = useState(false);
   const unsavedPicks = useRef(
     new Map<
       string,
@@ -1611,6 +1619,10 @@ function Composer({
   }, [presented, flushDraft]);
   useLayoutEffect(() => {
     const unregister = registerDraftSave(recoveryKey, flushDraft);
+    const unregisterPending = registerPendingSave(() => {
+      const result = flushDraft();
+      return result === "failed" || result === "changed";
+    });
     const hide = () => {
       if (document.visibilityState === "hidden") flushDraft();
     };
@@ -1621,6 +1633,7 @@ function Composer({
       document.removeEventListener("visibilitychange", hide);
       window.removeEventListener("pagehide", unload);
       unregister();
+      unregisterPending();
       flushDraft();
     };
   }, [flushDraft, recoveryKey]);
@@ -1653,6 +1666,7 @@ function Composer({
       // Submission recovery checks the durable prompt before restoring a
       // rejected send. It must see newer edits made in another window.
       unsavedDraft.current = !writeView(scope, draftKey, next);
+      setSubmissionUnsaved(unsavedDraft.current);
       submission.unsaved?.(
         unsavedDraft.current || unsavedPicks.current.size > 0,
       );
@@ -1794,7 +1808,7 @@ function Composer({
     (threadRootId
       ? []
       : (session.channels.window?.(channelId).rows ?? [])
-    ).filter((row) => !row.threadRootId);
+    ).filter((row) => !row.threadRootId || row.channelBroadcast);
   // A member not yet known to be an agent (say, an unloaded profile) is a
   // person: routing stays off and mentions in the text decide.
   const routing =
@@ -2439,6 +2453,12 @@ function Composer({
     },
   );
   const editingDraft = !!editing.target || !!replacing;
+  // Only this editor holds an open edit of a sent or scheduled message (its
+  // text and new files skip the saved draft) until Save or Cancel, and the
+  // edits a failed save or a conflict keeps here.
+  useUnsavedEdits(
+    editingDraft || storageFailed || conflict || submissionUnsaved,
+  );
   const deferredRecovery = useRef<RecoveredSend | undefined>(undefined);
   const wasEditing = useRef(false);
   useEffect(() => {
@@ -2535,8 +2555,8 @@ function Composer({
     onDraftSaved?.(pending.sent);
   }
   useEffect(() => {
-    if (outbox?.supports(9)) void session.emoji.ensure();
-  }, [session, outbox]);
+    if (!replyHeld && outbox?.supports(9)) void session.emoji.ensure();
+  }, [session, outbox, replyHeld]);
   useLayoutEffect(() => {
     // Delivery closes while the input is still disabled. Focus only after React
     // has committed the restored, editable draft; preserve its saved selection.
@@ -4824,8 +4844,9 @@ function Composer({
       "forum"
       ? fullSession(session)
       : undefined;
+  const linkSource = useMemo(() => draftLinkSource(value), [value]);
   const [settledLinks, settleLinks] = useSettledLinks(
-    editing.target ? undefined : draft,
+    editing.target ? undefined : linkSource.text,
   );
   const linked = !!extensions?.linkPreviews && !!settledLinks;
   const [linksDrawn, setLinksDrawn] = useState(false);
@@ -5376,13 +5397,18 @@ function Composer({
                     <ComposerLinkPreviews
                       settled={settledLinks}
                       settle={settleLinks}
-                      current={() => valueRef.current.text}
+                      current={() => draftLinkSource(valueRef.current).text}
                       registry={extensions.linkPreviews}
                       settings={extensions.settings}
                       communityOrigin={splitPartition(scope)?.communityOrigin}
                       onOpenLink={(url) => onOpenLink?.(url) ?? false}
                       onDrawn={setLinksDrawn}
-                      replace={({ start, end, text }) => {
+                      replace={(edit) => {
+                        const mapped = draftLinkSource(valueRef.current).edit(
+                          edit,
+                        );
+                        if (!mapped) return false;
+                        const { start, end, text } = mapped;
                         const replaced = !!input.current?.insertText(
                           text,
                           undefined,
@@ -5823,6 +5849,24 @@ function Composer({
                     place={sessionPlace}
                   />
                 )}
+              {active && !editing.target && extensions && (
+                <ComposerTools
+                  registry={extensions.tools}
+                  placement="send"
+                  {...(canAttach && !replyHeld
+                    ? { capture: voiceCommands.capture }
+                    : {})}
+                  session={session}
+                  scope={scope}
+                  channelId={channelId}
+                  threadRootId={threadRootId}
+                  disabled={editingDisabled}
+                  inviteAgents={agentChoices && !editing.target}
+                  recipients={recipients}
+                  audience={audience}
+                  {...toolCommands}
+                />
+              )}
               {submission?.sendButton !== false && (
                 <div
                   className={styles.composerSendGroup}
@@ -6139,15 +6183,21 @@ function RecipientAvatars({
     },
     [reduceMotion],
   );
-  const profiles = useSyncExternalStore(
-    session.profiles.subscribe,
-    session.profiles.snapshot,
-    session.profiles.snapshot,
-  );
-  const agentPubkeys = useKnownAgentPubkeys(session, profiles);
   const unique = [
     ...new Map(recipients.map((item) => [item.pubkey, item])).values(),
   ];
+  // Only the chips' own profiles: others arriving must not redraw the bar.
+  const key = unique.map((item) => item.pubkey).join(":");
+  const selection = useMemo(
+    () => selectProfiles(session.profiles, key ? key.split(":") : []),
+    [session.profiles, key],
+  );
+  const profiles = useSyncExternalStore(
+    selection.subscribe,
+    selection.snapshot,
+    selection.snapshot,
+  );
+  const agentPubkeys = useKnownAgentPubkeys(session, profiles);
   const mentioned = (pubkey: string) =>
     typeof mentions === "boolean" ? mentions : mentions.includes(pubkey);
   return (

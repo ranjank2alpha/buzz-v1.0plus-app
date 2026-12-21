@@ -32,7 +32,7 @@ import type { DraftAttachment } from "./attachment-draft";
 import styles from "./ComposerAttachments.module.css";
 import railStyles from "./LinkPreviews.module.css";
 import { useMediaElementSource } from "./use-media-element-source";
-import { LargeRailTarget } from "./LinkPreviews";
+import { LargeRailTarget } from "./PreviewRail";
 
 /** Follows the relay's refusal of a file's type, which offers no Retry. */
 const UNSUPPORTED_GUIDANCE = " Remove it to send.";
@@ -218,7 +218,6 @@ function useItemAppearance() {
         ease: [0.23, 1, 0.32, 1] as const,
         opacity: { duration: instant ? 0 : 0.15 },
       },
-      inert: !present,
       "aria-hidden": !present || undefined,
     },
   };

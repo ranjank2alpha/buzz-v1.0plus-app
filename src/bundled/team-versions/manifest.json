@@ -3,5 +3,5 @@
   "name": "Team versions",
   "apiVersion": 1,
   "description": "See which Buzz version each person in the community runs. Only the person set at build time sees the list.",
-  "discovery": { "category": "productivity" }
+  "discovery": { "category": "people-communities" }
 }

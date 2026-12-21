@@ -3,5 +3,5 @@
   "name": "K2 Activity",
   "apiVersion": 1,
   "description": "Mentions, thread replies, DMs and new channels from the last few days, read from the relay.",
-  "discovery": { "category": "communication" }
+  "discovery": { "category": "catch-up" }
 }

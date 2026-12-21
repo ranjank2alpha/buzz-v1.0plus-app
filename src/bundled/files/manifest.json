@@ -3,5 +3,5 @@
   "name": "Files",
   "apiVersion": 1,
   "description": "List every file and link shared in a channel, or across all your conversations, with newer versions grouped over older ones.",
-  "discovery": { "category": "productivity" }
+  "discovery": { "category": "docs-files" }
 }
