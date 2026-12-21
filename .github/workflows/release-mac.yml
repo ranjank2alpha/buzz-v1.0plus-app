@@ -38,9 +38,8 @@ jobs:
           node-version: 24
 
       - name: Install pnpm
-        uses: pnpm/action-setup@v4
-        with:
-          version: 11.28.8
+        # Version from package.json `packageManager`, so upstream catch-ups carry it.
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1 (pnpm 12 support), as upstream's desktop-build.yml
 
       - name: Install frontend dependencies
         run: pnpm install --frozen-lockfile

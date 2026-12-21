@@ -7,7 +7,7 @@
   - Bundled Sidecars & Resources (`src-tauri/resources/bin/`):
     - `goose-acp` (1.59.2, staged via `scripts/build-goose-acp.mjs`)
     - `buzz-agent-command` (`crates/agent-command`, built via `scripts/build-agent-command.mjs`)
-    - `buzz-cli` (built from `block/buzz` rev `630922a9`, staged via `scripts/build-buzz-cli.mjs`)
+    - `buzz-cli` (built from `block/buzz` at the `buzz-audio-client` revision in `src-tauri/Cargo.toml`, staged via `scripts/build-buzz-cli.mjs`)
   - Platform Overrides:
     - Windows: `src-tauri/tauri.windows.conf.json` (`productName: "Buzz Foundation"`, `installerHooks: "installer-hooks.nsh"` for PATH injection and AppUserModelId registration).
 
