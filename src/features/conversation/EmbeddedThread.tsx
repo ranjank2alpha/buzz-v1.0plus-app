@@ -1,4 +1,9 @@
-import { useMemo, type ReactNode } from "react";
+import { createContext, useContext, useMemo, type ReactNode } from "react";
+import {
+  type ComposerHandle,
+  ComposerScopeProvider,
+  useComposerScope,
+} from "../messages/composer-overlay";
 import type { ThreadPanelProps } from "../messages/ThreadPanel";
 import { messageViewKey } from "../messages/view-key";
 import { useListedChannel } from "../relay/listed-channel";
@@ -56,11 +61,33 @@ export function EmbeddedConversation({
   );
 }
 
+// Only ui.Conversation offers its dock to a plugin's ui.Composer. A host
+// channel or a thread nested between them owns its own dock.
+const EmbeddedComposerHandle = createContext<ComposerHandle | undefined>(
+  undefined,
+);
+
+export function PluginComposerScope({ children }: { children: ReactNode }) {
+  const view = useComposerScope();
+  const embeddedHandle = useContext(EmbeddedComposerHandle);
+  if (!view || view.handle === embeddedHandle) return children;
+  return (
+    <ComposerScopeProvider local shown={view.shown}>
+      {children}
+    </ComposerScopeProvider>
+  );
+}
+
 function Interactions({
   children,
 }: Pick<EmbeddedConversationProps, "children">) {
   const { onOpenLink, canOpenLink, onOpenMediaReview } = useConversation();
-  return children({ onOpenLink, canOpenLink, onOpenMediaReview });
+  const handle = useComposerScope()?.handle;
+  return (
+    <EmbeddedComposerHandle.Provider value={handle}>
+      {children({ onOpenLink, canOpenLink, onOpenMediaReview })}
+    </EmbeddedComposerHandle.Provider>
+  );
 }
 
 function HostedChannel({

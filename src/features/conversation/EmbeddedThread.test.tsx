@@ -29,7 +29,11 @@ import type { RelaySession } from "../relay/session";
 // its own mounted suites is reduced to the props this owner supplies.
 vi.mock("../relay/react", () => {
   const profiles = new Map();
-  return { useProfileGeneration: () => 0, useRowProfiles: () => profiles };
+  return {
+    useProfileGeneration: () => 0,
+    useProfiles: () => profiles,
+    useRowProfiles: () => profiles,
+  };
 });
 vi.mock("../messages/MessageRow", () => ({
   MessageRow: ({ row, onOpenLink, onOpenMediaReview }: MessageRowProps) => (

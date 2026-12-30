@@ -6,7 +6,6 @@ import { profileKey } from "../profiles/target";
 import type { ChannelMessage, Profile } from "./contracts";
 import type { CustomEmoji } from "./emoji";
 import { workflowLabel } from "./workflow-attribution";
-import type { EventData } from "./events";
 
 export const FORWARD_TAG = "buzz:forward";
 /** Display attribution supplied by the forwarder, not proof of authorship. */
@@ -116,9 +115,11 @@ export function forwardBody(snapshot: ForwardSnapshot, note: string): string {
 export function forwardTag(snapshot: ForwardSnapshot): string[] {
   return [FORWARD_TAG, "1", JSON.stringify(snapshot)];
 }
-export function readForward(
-  event: Pick<EventData, "kind" | "tags" | "content">,
-): Readonly<{ snapshot: ForwardSnapshot; note: string }> | undefined {
+export function readForward(event: {
+  kind: number;
+  content: string;
+  tags: readonly (readonly string[])[];
+}): Readonly<{ snapshot: ForwardSnapshot; note: string }> | undefined {
   if (event.kind !== 9) return;
   const tags = event.tags.filter(([name]) => name === FORWARD_TAG);
   if (tags.length !== 1) return;

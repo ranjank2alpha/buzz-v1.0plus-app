@@ -18,6 +18,8 @@ import {
   secondRoot,
   fixture,
   entry,
+  telemetry,
+  telemetryTurn,
 } from "./typing-indicator-testing";
 stubAvatarBrowserApis();
 afterEach(cleanup);
@@ -752,60 +754,7 @@ it("stops a turn confirmed at the channel's top level, and offers nothing for on
       channelLevel === "channel",
     interrupt,
   } as unknown as Agents;
-  const turn = (turnId: string, context?: string) => ({
-    turn: {
-      agent,
-      channelId: "channel",
-      turnId,
-      state: "working" as const,
-      timestamp: 100,
-    },
-    records: [
-      ["turn_started", {}],
-      ...(context
-        ? [
-            [
-              "acp_write",
-              {
-                jsonrpc: "2.0",
-                id: 1,
-                method: "session/prompt",
-                params: {
-                  sessionId: turnId,
-                  prompt: [
-                    {
-                      type: "text",
-                      text: `<context>\n${context}\n</context>\n\nStop?`,
-                    },
-                  ],
-                },
-              },
-            ] as const,
-          ]
-        : []),
-    ].map(([kind, payload], seq) => ({
-      id: `${turnId}${seq}`,
-      agent,
-      channelIds: ["channel"],
-      createdAt: 1,
-      receivedAt: 100,
-      kind: kind as string,
-      plaintext: JSON.stringify({
-        kind,
-        channelId: "channel",
-        turnId,
-        seq,
-        timestamp: "2026-10-29T12:00:00Z",
-        payload,
-      }),
-    })),
-  });
-  const update = (...turns: ReturnType<typeof turn>[]) =>
-    f.update([], {
-      turns: turns.map((entry) => entry.turn),
-      records: turns.flatMap((entry) => entry.records),
-    });
-  update(turn("unknown"));
+  f.update([], telemetry(telemetryTurn("unknown")));
   render(
     <AgentsContext.Provider value={remote}>
       <TypingIndicator session={f.session} channelId="channel" />
@@ -815,7 +764,13 @@ it("stops a turn confirmed at the channel's top level, and offers nothing for on
     screen.getByRole("button", { name: "Activity: Agent working" }),
   );
   expect(screen.queryByRole("button", { name: /^Stop Agent/ })).toBeNull();
-  act(() => update(turn("unknown"), turn("channel", "Scope: channel")));
+  f.update(
+    [],
+    telemetry(
+      telemetryTurn("unknown"),
+      telemetryTurn("channel", "Scope: channel"),
+    ),
+  );
   await user.click(screen.getByRole("button", { name: "Stop Agent" }));
   expect(interrupt).toHaveBeenCalledExactlyOnceWith(
     agent,
