@@ -1,0 +1,90 @@
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding: var(--space-4);
+  min-width: 0;
+}
+.bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  align-items: flex-end;
+}
+.spread {
+  justify-content: space-between;
+}
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+}
+.fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 13rem), 1fr));
+  gap: var(--space-3);
+  align-items: start;
+}
+.two {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
+  gap: var(--space-6);
+  align-items: start;
+}
+.scroll {
+  overflow-x: auto;
+}
+.table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.table th,
+.table td {
+  text-align: start;
+  padding-block: var(--space-2);
+  padding-inline-end: var(--space-3);
+  border-block-end: 1px solid var(--border-standard);
+  vertical-align: middle;
+}
+.table th {
+  font-weight: var(--text-label--font-weight);
+  color: var(--text-subtle);
+}
+.table .number {
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.table .total td {
+  font-weight: var(--font-weight-semibold);
+}
+.table .detail td {
+  padding-block-start: 0;
+}
+.amount {
+  width: 7rem;
+}
+.date {
+  width: 9.5rem;
+}
+.meta {
+  font-size: var(--text-caption);
+  line-height: var(--text-caption--line-height);
+  color: var(--text-subtle);
+  margin: 0;
+}
+.problem {
+  color: var(--text-danger);
+  margin: 0;
+}
+.facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 10rem), 1fr));
+  gap: var(--space-3);
+  margin: 0;
+}
+.facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}

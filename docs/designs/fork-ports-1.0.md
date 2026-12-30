@@ -1,6 +1,6 @@
 # Design: fork ports to Buzz 1.0
 
-Approved 20 Nov 2026 (Ranjan Kant). Fork: `ranjank2alpha/buzz-v1.0plus-app`, first build `1.0.5-1` on upstream `v1.0.5` (`f315ef5`). Moved to upstream `v1.0.6` (`be9373d`) as `1.0.6-1` on 21 Nov 2026 with no change to the ports. Moved to upstream `v1.0.11` as `1.0.11-1` on 6 Dec 2026, adding Google Meet (section 3). `1.0.11-2` adds channel order by latest activity (section 4) and Gmail (section 5). Moved to upstream `v1.0.14` (`d802d31`) as `1.0.14-1` on 10 Dec 2026, adding the Apple Silicon macOS build; upstream's web link previews (`buzz.web-previews`, on by default) are kept as upstream ships them, and every build is pinned to K2alpha's relay `k2alpha.communities.buzz.xyz` with an empty allowlist (`BUZZ_BUILD_RELAY_POLICY` in `release.yml`): it always opens there, cannot leave it, and cannot join any other relay. Moved to upstream `v1.0.15` (`91f13c5`) as `1.0.15-1` on 10 Dec 2026 with no change to the ports. Moved to upstream `v1.0.17` as `1.0.17-1` on 12 Dec 2026 with no change to the ports. Equal-activity ties in the channel order keep the store's order again (`1.0.15-1` had broken them to `compareMessages`, which moved rows the timeline had placed), and the "Loading older…" label, garbled since `1.0.11-2`, is restored. Upstream's scheduled messages carry the fork's mention-scope tags, and the earlier-version file picker is hidden while editing a scheduled message. `1.0.17-2` adds Google Drive for files over Buzz's limits (section 6). `1.0.17-3` (built, not released) added Team versions (section 7) and Manage channels (section 8). Moved to upstream `v1.0.19` as `1.0.19-1` on 16 Dec 2026, carrying everything in `1.0.17-3`. `1.0.19-2` (17 Dec 2026) lets new file versions send again (section 1). `1.0.19-3` adds K2 Activity (section 9) and All files (section 10), and turns Buzz's Activity off by default in release builds. `1.0.19-4` replaces K2 Activity's New threads with New channels, and adds Waiting on (section 11) and Video call with a Calls page (section 12). Moved to upstream `v1.0.21` as `1.0.21-1` on 21 Dec 2026: the fork's plugins move to upstream's new plugin categories, and the release workflows take pnpm from `package.json` through `pnpm/action-setup` v6.1.1 (pnpm 12). A manual run of `release.yml` publishes a draft. Moved to upstream `v1.0.22` as `1.0.22-1` on 24 Dec 2026: K2 Activity and Video call are tagged Essentials in the plugin list. Upstream's marketplace stays off (no `BUZZ_BUILD_PLUGIN_CATALOG_URL`). Minimized messages (thread titles, agent relays) now show as gutter marks unless a person chose compact rows. Moved to upstream `v1.0.23` as `1.0.23-1` on 31 Dec 2026 with no change to the ports.
+Approved 20 Nov 2026 (Ranjan Kant). Fork: `ranjank2alpha/buzz-v1.0plus-app`, first build `1.0.5-1` on upstream `v1.0.5` (`f315ef5`). Moved to upstream `v1.0.6` (`be9373d`) as `1.0.6-1` on 21 Nov 2026 with no change to the ports. Moved to upstream `v1.0.11` as `1.0.11-1` on 6 Dec 2026, adding Google Meet (section 3). `1.0.11-2` adds channel order by latest activity (section 4) and Gmail (section 5). Moved to upstream `v1.0.14` (`d802d31`) as `1.0.14-1` on 10 Dec 2026, adding the Apple Silicon macOS build; upstream's web link previews (`buzz.web-previews`, on by default) are kept as upstream ships them, and every build is pinned to K2alpha's relay `k2alpha.communities.buzz.xyz` with an empty allowlist (`BUZZ_BUILD_RELAY_POLICY` in `release.yml`): it always opens there, cannot leave it, and cannot join any other relay. Moved to upstream `v1.0.15` (`91f13c5`) as `1.0.15-1` on 10 Dec 2026 with no change to the ports. Moved to upstream `v1.0.17` as `1.0.17-1` on 12 Dec 2026 with no change to the ports. Equal-activity ties in the channel order keep the store's order again (`1.0.15-1` had broken them to `compareMessages`, which moved rows the timeline had placed), and the "Loading older…" label, garbled since `1.0.11-2`, is restored. Upstream's scheduled messages carry the fork's mention-scope tags, and the earlier-version file picker is hidden while editing a scheduled message. `1.0.17-2` adds Google Drive for files over Buzz's limits (section 6). `1.0.17-3` (built, not released) added Team versions (section 7) and Manage channels (section 8). Moved to upstream `v1.0.19` as `1.0.19-1` on 16 Dec 2026, carrying everything in `1.0.17-3`. `1.0.19-2` (17 Dec 2026) lets new file versions send again (section 1). `1.0.19-3` adds K2 Activity (section 9) and All files (section 10), and turns Buzz's Activity off by default in release builds. `1.0.19-4` replaces K2 Activity's New threads with New channels, and adds Waiting on (section 11) and Video call with a Calls page (section 12). Moved to upstream `v1.0.21` as `1.0.21-1` on 21 Dec 2026: the fork's plugins move to upstream's new plugin categories, and the release workflows take pnpm from `package.json` through `pnpm/action-setup` v6.1.1 (pnpm 12). A manual run of `release.yml` publishes a draft. Moved to upstream `v1.0.22` as `1.0.22-1` on 24 Dec 2026: K2 Activity and Video call are tagged Essentials in the plugin list. Upstream's marketplace stays off (no `BUZZ_BUILD_PLUGIN_CATALOG_URL`). Minimized messages (thread titles, agent relays) now show as gutter marks unless a person chose compact rows. Moved to upstream `v1.0.23` as `1.0.23-1` on 30 Dec 2026, adding My Salary (section 13).
 
 ## Summary
 
@@ -214,8 +214,8 @@ Each person's Buzz tells one person, set at build time, which version it runs. O
 ### Team versions page (`k2.team-versions`)
 
 - Registered only while the viewer is the recipient; it is removed if the viewer changes.
-- Reads `{kinds: [1059], "#p": [viewer], since: 30 days ago, limit: 500}` with `readRemote`, newest first, paging back with `until` (the oldest `created_at` seen, minus one) until a page is short or `since` is reached; at most 20 pages. Opens them natively, and keeps the newest report per person and platform: a person on two computers has two rows.
-- The people list is the community roster (kind `13534` from the relay's archive authority), less agents and the viewer. An open community with no roster shows reports only, and says so.
+- Reads `{kinds: [1059], "#p": [viewer], since: 30 days ago, limit: 500}` with `readRemote`, newest first, paging back with an inclusive `until` until a page brings nothing new (`src/features/fork/envelopes.ts`, shared with My Salary). Opens them natively, and keeps the newest report per person and platform: a person on two computers has two rows.
+- The people list is the community roster (kind `13534` from the relay's archive authority, one `member` tag per person), less agents and the viewer. Until `1.0.23-1` the page looked for `p` tags only, found nobody and showed no **Not reported** list. An open community with no roster shows reports only, and says so.
 - **Columns:** name, version, platform (Windows or Mac), last seen. A row older than the latest release is marked **Behind**. The latest release is the `version` in the fork's update feed (`latest.json` at `BUZZ_UPDATER_ENDPOINT`), fetched natively by `k2_latest_release`; when the feed can't be read, nothing is marked. Versions compare as `X.Y.Z-N`, numerically per part.
 - People in the roster with no report in 30 days are listed under **Not reported**. Their build may predate this feature, or they have not opened Buzz since.
 - Sorted with Behind first, then by name. **Refresh** reads again.
@@ -412,6 +412,118 @@ I. A Calls page in the Video call plugin with a missed-call count in the sidebar
 J. Meet's default access for k2alpha.ai.
 K. One call message with Join and live state.
 
+## 13. My Salary
+
+Status: designed 30 Dec 2026 for `1.0.23-1`; revised after EGM reviews of the design (21 findings) and the code (20, then 6, then 14 with the release); decisions at the end.
+
+One bundled plugin, `k2.salary` (`src/bundled/salary`), with two pages. Founders get **People** (People master, Salary template, Pay salaries, Statements). Employees and interns get **My Salary** (slips and statements). Consultants and everyone else get neither page; the plugin's name still shows in the plugin list, as Team versions does.
+
+### Who is a founder
+
+`BUZZ_BUILD_FOUNDERS`, set in both release workflows, holds the founders' public keys (`npub` or hex, comma-separated), read with `option_env!`. Empty or invalid: no founder, no pages, no reads. Only records signed by a key in this list are ever opened, so nobody can make themselves a founder or send a false slip. Builds are pinned to K2alpha's relay, so there is one community.
+
+**Changing a founder or a founder's key:** download a backup, change the list, release, then restore the backup from a listed founder's computer. Records signed by a key no longer listed don't open.
+
+### Records
+
+Every record is the plaintext JSON of one kind `1059` event (the Team versions envelope, section 7): signed by a founder, NIP-44 encrypted to one recipient, one `p` tag. A record meant for several people is sent once to each. The relay can see that a founder sent a person something, and when, not what.
+
+`{"k2":"people","v":1,"type","key","uid","rev","at","by","data"}`; `uid` is random, `at` is milliseconds, `by` the founder who made it. A re-sent copy keeps all of them, so copies of one record are one record.
+
+| type | key | sent to | which one counts |
+| --- | --- | --- | --- |
+| `person` | person id | founders | highest `rev`, then `at`, then `uid` |
+| `template` | `template` | founders | same |
+| `slip` | person id + month | founders, then the person | one, as below |
+| `member` | person id | the person | latest `at`: whether My Salary shows, and whose slips the account shows |
+| `receipts` | `receipts` | founders | all: which record reached which key |
+
+- **Paid is final.** One slip counts for a person and month, and nothing in the app edits, deletes or replaces it. A founder using another Nostr client could still ask the relay to delete their own events; the app does not defend against founders.
+- **Delivery**, in this order: the founder's own copy; the other founders' copies; a fresh read; a `receipts` record marking the person's copy "sending"; the person's copy; a `receipts` record marking it "sent". Until the person's copy is accepted the slip reads **Sending**. Receipts go to every founder, in batches of 30. The app sends whatever the receipts show as missing at start, on opening People, after every change and every 5 minutes while something is outstanding; for records another founder made, only once they are 10 minutes old.
+- **Two founders paying the same person at once.** If the fresh read finds two slips for one person and month, neither goes to the person until both are 10 minutes old. Age runs from when the record was signed for sending, not from `at`, since the question can stay open for long. Then the one already marked "sending" or "sent" to the person counts; with neither, the lowest `at`, then `uid`. The other is never sent. The founder whose slip lost is told at once, and Pay salaries keeps showing both amounts for that month. The app reads and calculates again after the question is answered and stops if anything changed, so this needs two answers within seconds.
+- **Unsure whether the relay took it.** Only `SocketRequestError.sent === false`, or a record that could not be sealed, is unpaid. Anything else, including an `error:` reply, stays **Checking** and is retried as the same record, so a second, different slip is never made for it. **Pace.** The relay stores 60 events a minute from one person, chat included, and refuses the rest, so records go out at most 40 a minute, and a `rate-limited` answer is waited out (up to 2 minutes, twice). "sent" receipts are written every 15 copies, and until then this session remembers them, so an interruption never sends a backlog again. People's copies go out 15 at a time with a fresh read before each batch, since another computer may have changed an account meanwhile. A restore or a new founder's first copy of a long history takes minutes; the page says how many are left.
+
+One record that fails never holds up another person's: what failed goes last the next time, and it gets no second "sending" receipt. Nothing is sent to an account on a save the relay hasn't confirmed. `receipts` and `member` records always get a later `at` than the ones before, so a corrected clock can't reorder them.
+- **A slip the relay has lost.** If a receipt names a slip that can't be read, that person and month can't be paid again; the page says to restore the backup. A restore first writes a `receipts` record marking each record "restored", which cancels every earlier receipt for it, so an interrupted restore still reaches everyone the next time. People and the template come back before any slip, so a slip can only go to the account they have now.
+- **Reading.** `{kinds:[1059], "#p":[viewer], authors: founders, limit: 500, consistency: "strong"}` (the relay's main database, never a copy that lags) with `readRemote`, paged by an inclusive `until`, de-duplicated by event id, until a page brings nothing new. (An exclusive `until` skips events sharing the page's oldest second, and one pay run sends many in a second.) A full page with nothing new, or more than 60 pages, is an error, and nothing can be saved or paid on an incomplete read. A record the relay accepted from this session stays even if a read misses it.
+- **When read.** Founders: at start, on opening People and before every save or payment. Employees: when the connection becomes ready, every 15 minutes, and every minute while My Salary is open. The live socket does not carry kind `1059`, and adding a subscription would edit upstream's live filters.
+- Nothing is written to disk by the plugin, apart from files a person downloads. Unpaid entries on Pay salaries live in memory until the app closes.
+
+### Native commands (`src-tauri/src/k2_people.rs`)
+
+The webview runs unsandboxed plugin code, so the host decides what is signed.
+
+- `k2_people_founders`: the list.
+- `k2_people_open(events)`: opens envelopes signed by a founder and addressed to this identity. A founder gets every type; anyone else only `slip` and `member`.
+- `k2_people_seal(to, record)`: founders only; checks the record's shape and, for a slip, that its lines add up. `person`, `template` and `receipts` can be sealed only to a founder. A slip is sealed only if this app opened it from the relay or a founder approved it.
+- `k2_people_approve(purpose, records)`: shows the one native confirmation, worded from the records themselves: the month and count, each person's net pay and date paid, the total, and that it can't be undone, and approves those slips. Restore uses it too.
+
+What this does not cover: a plugin someone installs on their own computer can call these commands as that person, so on a founder's computer it could read salaries, or seal an approved slip to another account. Buzz trusts every installed plugin this way (`docs/plugins.md`).
+
+### People master
+
+Each person: Buzz account (picked from the community roster), name, designation, start date, exit date, parent or spouse's name, PAN, bank account, UAN, state for professional tax. Two dated lists:
+
+- **Tag** (Employee, Intern, Consultant) from a month. The first starts with the start date.
+- **Pay** from a month: annual CTC for an Employee, monthly stipend for an Intern. A pay entry counts only within the tag period it starts in, so an intern's stipend is never read as a CTC.
+
+A save re-reads first and stops if someone else saved that person or the template since it was opened. It re-reads once the other founders have their copies: of two founders saving at once, at least one is told then, the other on a later read. A person with no slip can be removed (a new `rev` with `removed`). One Buzz account belongs to one person at a time. Changing the account of someone with slips asks first, naming the new account and the number of slips it will receive; the old account is told to stop showing My Salary.
+
+My Salary shows for anyone who has a slip, or whose tags include Employee or Intern (told as soon as the person is saved, even before a future start date). With an exit date, the person's card offers **Save all slips** (one PDF).
+
+### Salary template v0 (Employees)
+
+- Basic: 50% of monthly CTC. HRA: 50% of Basic. Extra named monthly allowances. Special allowance: the balance. Both percentages can be changed.
+- PF: off, 12% of wages up to ₹25,000, or 12% of full wages; employer and employee each. ESI: off, or on for wages up to ₹21,000 (0.75% and 3.25%). Gratuity set aside: off or on (15/26 of a month's Basic a year). Employer shares come out of the CTC. All off for now.
+- "Wages" for PF and ESI follow the Code on Wages, as the Ministry's March 2026 FAQ reads it: others = HRA + allowances + special allowance + employer PF (not gratuity or ESI); wages = Basic + max(0, others − (Basic + others) ÷ 2). At ₹1,50,000 a month with Basic ₹52,500 and employer PF ₹3,000, others are ₹97,500, half of the total is ₹75,000, and wages are ₹52,500 + ₹22,500 = ₹75,000. The page warns when Basic is under half. Whether special allowance is itself wages is argued both ways: an accountant confirms the base before PF is turned on. PF and ESI are worked out on monthly pay, not on bonus or arrears.
+- **Rounding:** every line is rounded to the rupee and totals add the rounded lines. Special allowance is what is left of the monthly CTC; a template that makes it negative for someone blocks paying them.
+- Employer name and address, for slips.
+
+An Intern's slip has one line, Stipend, with no PF, ESI or professional tax.
+
+### Pay salaries
+
+Pick a month (not a future one). Every Employee and Intern employed in it is listed with a tick (on), a date paid (the date at the top unless changed; never in the future or before the month being paid), paid days, gross, TDS, net and status. **Adjust** opens unpaid leave days, bonus, arrears, recovery and a note, which the employee sees; arrears or recovery need a note saying which month they correct.
+
+- Part months are paid by calendar days: days employed less unpaid leave (half days allowed), over days in the month.
+- **Add someone who has left** puts a person whose exit was before the month on the list with no paid days, for a final bonus, arrears or recovery.
+- **TDS** is copied from the person's latest slip before that month under the same tag, and can be changed. With none to copy, a figure must be typed (0 counts). The app does not calculate income tax.
+- Professional tax by state on the month's gross: Karnataka (₹25,000 and above: ₹200, February ₹300), Maharashtra (over ₹10,000: ₹200, February ₹300; over ₹7,500: ₹175), Maharashtra women's slab (over ₹25,000 only), Telangana (over ₹20,000: ₹200; over ₹15,000: ₹150), none, or a fixed monthly amount for another state.
+- Deductions above half of gross show a warning; net pay below zero blocks that person.
+- **Mark as paid** re-reads, stops if any figure shown has changed, asks once natively, and writes one slip each. If the relay refuses one, those already written stay paid and that one stays unpaid.
+
+A slip holds everything it shows (employer, person, days, lines, date paid, who marked it), so later changes to the People master or template never alter it. Fields follow Form V of the Wages (Central) Rules, 2026.
+
+### Slips, statements, PDF
+
+- My Salary: a month picker, the slip, **Download PDF**; a statement for any range of months, table and PDF.
+- Founders' statement: any range, any set of people, with cost to the firm. Ranges go by salary month, not date paid.
+- PDFs are written by `pdf.ts`, a small writer (A4, Helvetica, text and rules only), so no package is added. Standard PDF fonts have no ₹, so PDFs say Rs; characters outside Windows-1252 print as `?`.
+- **Backup:** founders download a JSON file of every person, template and slip, in plain text, and the page says so. **Restore** reads that file and sends a person or template only if it is newer than the one held, and a slip only if that person and month has none. Slips that differ from the ones held are counted and never sent.
+
+### Choosing an account
+
+The picker lists the community roster by name, without agents, and stays closed until every profile has been read; people with the same name show the start of their key.
+
+### Tests
+
+`store.test.ts` runs founders and employees against one pretend relay: two founders paying or saving at once, unsure sends, a lagging relay, lost slips, interrupted restores, account changes, one founder and a second added later. `payroll.test.ts`, `documents.test.ts` and `pages.test.tsx` cover the rules, the PDFs and the pages; `src/features/fork/envelopes.test.ts` reads other people's envelopes through the real session; `k2_people.rs` tests who can seal and open what.
+
+### After someone leaves
+
+My Salary stays for as long as the person can sign in to the community. Removing them from Buzz ends it.
+
+### Decided (30 Dec 2026)
+
+A. Sealed on the relay, opened only by founders and that employee, plus a founders' backup file.
+B. Ranjan and Ashish, both with full access. For now only Ranjan (31 Dec 2026); a founder added later receives every record, slips before people, so nobody looks unpaid meanwhile. The first founder's app must be updated and open for that, and every employee must update before the new founder pays anyone: an older build doesn't open that founder's slips.
+C. A third tag, Intern, with a stipend slip in My Salary.
+D. PF and ESI off for now.
+E. TDS copies the employee's last month; founders change it if needed. No tax calculation.
+F. A paid slip never changes; correct it next month as Arrears or Recovery.
+G. Calendar days in that month.
+H. My Salary stays until the person is removed from Buzz; founders are reminded to save all slips as a PDF.
+
 ## Risks and tests
 
 | Upstream file | Edit |
@@ -440,6 +552,7 @@ K. One call message with Join and live state.
 | `src/features/fork/file-versions/files.ts` | `channelFiles` takes fold authors; `tombstoned` exported (since `1.0.19-3`) |
 | `src/app/shell/presentation.ts` | Sidebar icons for K2 Activity and All files (since `1.0.19-3`) and Calls (since `1.0.19-4`) |
 | `src/app/shell/plugin-pins.ts` (read and written, not edited) | Video call pins itself once so the Calls count shows (since `1.0.19-4`) |
+| `src/bundled/index.ts`, `crates/plugin-manager/src/lib.rs`, `src-tauri/src/lib.rs`, `build.rs`, `capabilities/default.json`, `src/browser_permissions_tests.rs`, `src/app/shell/presentation.ts`, `.github/workflows/release.yml`, `release-mac.yml` | My Salary: plugin entry, manifest, `mod k2_people` and its commands, icons, `BUZZ_BUILD_FOUNDERS` (since `1.0.23-1`) |
 | `src/app/pages.integration.test.mjs` | Checks only the agent activity plugin's accessories (the Files plugin adds its own); counts the fork's pages |
 
 - Mutes set in 0.X don't carry over (browser storage vs 1.0's encrypted preference). Users re-mute after moving.

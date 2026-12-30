@@ -1,0 +1,7 @@
+{
+  "id": "k2.salary",
+  "name": "My Salary",
+  "apiVersion": 1,
+  "description": "Salary slips and statements for employees and interns, with PDF downloads. Founders keep the People master, set salaries and mark each month as paid.",
+  "discovery": { "category": "people-communities" }
+}

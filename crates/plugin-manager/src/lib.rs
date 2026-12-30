@@ -850,6 +850,8 @@ fn bundled_manifests_for(gateway: Option<&gateway::Native>) -> Vec<Manifest> {
             "../../../src/bundled/k2-activity/manifest.json"
         ))
         .expect("k2 activity manifest"),
+        serde_json::from_str(include_str!("../../../src/bundled/salary/manifest.json"))
+            .expect("salary manifest"),
         serde_json::from_str(include_str!(
             "../../../src/bundled/link-previews/manifest.json"
         ))
@@ -1013,6 +1015,7 @@ fn upstream_enabled_by_default(id: &str) -> bool {
             | "k2.team-versions"
             | "k2.manage-channels"
             | "k2.activity"
+            | "k2.salary"
     ) || org_plugins()
         .iter()
         .any(|plugin| plugin.manifest.id == id && plugin.enabled_by_default)

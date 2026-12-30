@@ -64,6 +64,8 @@ import teamVersionsManifest from "./team-versions/manifest.json";
 import * as teamVersions from "./team-versions";
 import manageChannelsManifest from "./manage-channels/manifest.json";
 import * as manageChannels from "./manage-channels";
+import salaryManifest from "./salary/manifest.json";
+import * as salary from "./salary";
 import k2ActivityManifest from "./k2-activity/manifest.json";
 import * as k2Activity from "./k2-activity";
 import changesetsManifest from "./changesets/manifest.json";
@@ -320,6 +322,12 @@ export const bundledPlugins: readonly BundledPlugin[] = [
     // Fork (k2alpha): Activity read from the relay by time window.
     manifest: { ...k2ActivityManifest, apiVersion: 1 },
     module: k2Activity,
+    enabledByDefault: true,
+  },
+  {
+    // Fork (k2alpha): payroll for founders, salary slips for employees.
+    manifest: { ...salaryManifest, apiVersion: 1 },
+    module: salary,
     enabledByDefault: true,
   },
   {

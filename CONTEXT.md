@@ -51,4 +51,5 @@
 - Google Meet (`src-tauri/src/k2_google_meet.rs`, `src/bundled/google-meet`), since `1.0.11-1`.
   - GitHub Actions secrets on this repo: `BUZZ_BUILD_GOOGLE_MEET_CLIENT_ID`, `BUZZ_BUILD_GOOGLE_MEET_CLIENT_SECRET` (the Desktop-app OAuth client in the k2alpha Google Cloud project, with the Google Meet API enabled).
   - Desktop catalog: every fork bundled plugin needs its manifest in `crates/plugin-manager/src/lib.rs` (`bundled_manifests_for`, `enabled_by_default`) as well as `src/bundled/index.ts`.
+- My Salary (`src/bundled/salary`, `src-tauri/src/k2_people.rs`), since `1.0.23-1`: payroll for the founders in `BUZZ_BUILD_FOUNDERS` (`release.yml`, `release-mac.yml`), slips for employees; every record sealed to one reader on the relay (kind 1059). Before changing a founder or a founder's key: save a backup, release, restore it (design section 13). Never put a real person's pay or details in this public repo.
 - Help guide (`docs/buzz-help.md`, the agents' `help` tool): the fork's features are under **K2alpha build** (since `1.0.19-1`); keep it current with each fork feature.

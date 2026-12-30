@@ -1,3 +1,4 @@
+import { SocketRequestError } from "./socket-requests";
 import { threadChannel, threadReference } from "./thread-reference";
 import type { LocalAgentSource } from "../agents/local-activity";
 // FOUNDATION: One relay session owns reads, local intent, delivery and shared views.
@@ -5454,10 +5455,12 @@ export function createRelaySession(
         event.tags.length !== 1 ||
         event.tags[0]?.[0] !== "p"
       )
-        return Promise.reject(new Error("Not a version report"));
+        return Promise.reject(
+          new SocketRequestError("Not a sealed record", false),
+        );
       if (!traffic?.publish)
         return Promise.reject(
-          new Error("Version reports need a live connection"),
+          new SocketRequestError("This needs a live connection", false),
         );
       return traffic.publish(event, signal);
     },

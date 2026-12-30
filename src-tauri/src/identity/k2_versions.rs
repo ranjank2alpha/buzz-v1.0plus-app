@@ -39,6 +39,22 @@ fn recipient_key(hex: &str) -> Result<NostrPublicKey> {
 }
 
 impl IdentityHost {
+    /// This identity's public key (hex).
+    pub(crate) async fn k2_viewer(&self) -> Result<String> {
+        with_identity(self.clone(), |identity| {
+            identity.restore()?;
+            Ok(secret_of(&identity.state)?.1)
+        })
+        .await
+    }
+
+    #[cfg(test)]
+    pub(crate) fn k2_fixture(byte: u8) -> Self {
+        Self::fixture_in(State::Ready(
+            super::Key::new(zeroize::Zeroizing::new([byte; 32])).into(),
+        ))
+    }
+
     /// Signs one envelope carrying `plaintext` to `recipient` (64-char hex).
     pub(crate) async fn k2_seal(
         &self,
@@ -114,12 +130,10 @@ impl IdentityHost {
 
 #[cfg(test)]
 mod tests {
-    use super::super::Key;
     use super::*;
-    use zeroize::Zeroizing;
 
     fn host(byte: u8) -> IdentityHost {
-        IdentityHost::fixture_in(State::Ready(Key::new(Zeroizing::new([byte; 32]))))
+        IdentityHost::k2_fixture(byte)
     }
     async fn pubkey(host: &IdentityHost) -> String {
         super::super::with_identity(host.clone(), |identity| secret_of(&identity.state))

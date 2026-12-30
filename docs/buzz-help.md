@@ -1468,6 +1468,18 @@ uploads are described under Channels and Limits.
   only those. In All, your own messages that name people who haven't answered
   read **Waiting on** and their names. From a muted
   channel only direct mentions and `@channel` show; DMs always show.
+- **My Salary.** Employees and interns get a **My Salary** page: each month's
+  salary slip appears there once a founder marks that month as paid, with
+  **Download PDF**, and a **Salary statement** for any range of months, also as
+  a PDF. Only that person and the founders can open a slip; the relay can't
+  read it. Consultants don't get the page. A paid slip never changes: a mistake
+  is corrected in the next month as Arrears or Recovery, with a note.
+  Founders get **People** instead: **People master** (Buzz account, tag as
+  Employee, Intern or Consultant, start and exit dates, pay), **Salary
+  template**, **Pay salaries** (one date for everyone, or a different date for
+  one person; untick to hold someone; TDS is copied from their last slip) and
+  **Statements** across people. Marking as paid can't be undone. **Save
+  backup** in People master keeps a copy; anyone with that file can read it.
 - **All files.** A page listing every file and link shared in your
   conversations in the last seven days, newest first: Buzz uploads, Google
   Drive files and pasted links. Each row shows the newest version; **Show

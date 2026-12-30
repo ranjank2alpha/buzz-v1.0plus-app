@@ -52,6 +52,8 @@ fn main() {
     configure_google_meet();
     // Fork (k2alpha, 1.0.19-1): who receives version reports (k2_versions.rs).
     println!("cargo:rerun-if-env-changed=BUZZ_BUILD_VERSION_REPORT_TO");
+    // Fork (k2alpha, 1.0.23-1): who runs payroll (k2_people.rs).
+    println!("cargo:rerun-if-env-changed=BUZZ_BUILD_FOUNDERS");
     configure_plugin_catalog(&root);
     // Release builds enable the updater only when both values are supplied; its
     // `plugins.updater` config comes from the same values via `tauri build --config`.
@@ -357,6 +359,10 @@ fn main() {
             "k2_version_report",
             "k2_version_open",
             "k2_latest_release",
+            "k2_people_founders",
+            "k2_people_open",
+            "k2_people_seal",
+            "k2_people_approve",
             "gmail_search",
             "gmail_message",
             "gmail_attachment",

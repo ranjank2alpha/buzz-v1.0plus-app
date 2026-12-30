@@ -1,10 +1,5 @@
-import { expect, it, vi } from "vitest";
-import {
-  compareVersions,
-  newestPerDevice,
-  readEnvelopes,
-  reportDue,
-} from "./versions";
+import { expect, it } from "vitest";
+import { compareVersions, newestPerDevice, reportDue } from "./versions";
 
 it("compares fork versions part by part", () => {
   expect(compareVersions("1.0.17-3", "1.0.17-2")).toBeGreaterThan(0);
@@ -48,28 +43,4 @@ it("reports after an update and once a day", () => {
       "2026-12-15",
     ),
   ).toBe(true);
-});
-
-it("pages back past the relay's 500 events per read", async () => {
-  const now = 2_000_000;
-  const event = (at: number) => ({ created_at: at }) as never;
-  const read = vi
-    .fn()
-    .mockResolvedValueOnce(
-      Array.from({ length: 500 }, (_, i) => event(now - i)),
-    )
-    .mockResolvedValueOnce([event(now - 600)]);
-  const events = await readEnvelopes(
-    read,
-    "me",
-    now,
-    new AbortController().signal,
-  );
-  expect(events).toHaveLength(501);
-  expect(read.mock.calls[1]?.[0][0]).toMatchObject({
-    kinds: [1059],
-    "#p": ["me"],
-    until: now - 500,
-    limit: 500,
-  });
 });

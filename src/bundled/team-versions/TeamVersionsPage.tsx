@@ -1,7 +1,10 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import type { RelayData } from "../../features/relay/service";
+import type { Profile } from "../../features/relay/contracts";
 import { useRelayConnection } from "../../features/relay/react";
+import { readEnvelopes } from "../../features/fork/envelopes";
+import { readMembers } from "../../features/fork/roster";
 import { selectProfiles } from "../../features/relay/profile-selection";
 import { knownAgentPubkeys } from "../../features/agents/known";
 import { useIdentityNames } from "../../features/identity-names/react";
@@ -11,8 +14,6 @@ import {
   compareVersions,
   newestPerDevice,
   platformLabel,
-  readEnvelopes,
-  readMembers,
   WINDOW_DAYS,
   type Report,
 } from "./versions";
@@ -20,12 +21,16 @@ import styles from "./TeamVersions.module.css";
 
 type Loaded = Readonly<{
   reports: readonly Report[];
-  members: readonly string[] | undefined;
+  /** Undefined when the community keeps no list, null when it can't be read. */
+  members: readonly string[] | undefined | null;
   latest: string | undefined;
 }>;
 
 const noSubscribe = () => () => {};
 const noAgents = () => undefined;
+const none: ReadonlyMap<string, Profile> = new Map();
+// One value every time: a new one each read never settles.
+const noProfiles = () => none;
 
 /** Fork (k2alpha, 1.0.19-1): which Buzz version each person runs, read from
  * the reports addressed to the viewer (design section 7). */
@@ -46,8 +51,13 @@ export function TeamVersionsPage({ relay }: { relay: RelayData }) {
     (async () => {
       const now = Math.floor(Date.now() / 1000);
       const [envelopes, members, latest] = await Promise.all([
-        readEnvelopes(session.readRemote, viewer, now, controller.signal),
-        readMembers(session, controller.signal).catch(() => undefined),
+        readEnvelopes(
+          session.readRemote,
+          viewer,
+          { since: now - WINDOW_DAYS * 86_400 },
+          controller.signal,
+        ),
+        readMembers(session, controller.signal).catch(() => null),
         invoke<string | null>("k2_latest_release").catch(() => null),
       ]);
       const reports = await invoke<Report[]>("k2_version_open", {
@@ -79,14 +89,19 @@ export function TeamVersionsPage({ relay }: { relay: RelayData }) {
     ],
     [loaded],
   );
+  useEffect(() => {
+    // Names and agent flags come from profiles this page may be first to need.
+    if (session && people.length)
+      session.profiles.ensure(people, "foreground").catch(() => {});
+  }, [session, people]);
   const selection = useMemo(
     () => (session ? selectProfiles(session.profiles, people) : undefined),
     [session, people],
   );
   const profiles = useSyncExternalStore(
     selection?.subscribe ?? noSubscribe,
-    selection?.snapshot ?? (() => new Map()),
-    selection?.snapshot ?? (() => new Map()),
+    selection?.snapshot ?? noProfiles,
+    selection?.snapshot ?? noProfiles,
   );
   const library = useSyncExternalStore(
     session?.agentChoices.subscribe ?? noSubscribe,
@@ -165,7 +180,12 @@ export function TeamVersionsPage({ relay }: { relay: RelayData }) {
           ) : (
             <p>No reports yet.</p>
           )}
-          {loaded.members === undefined ? (
+          {loaded.members === null ? (
+            <p role="alert">
+              The member list could not be read, so people who haven't reported
+              are missing here. Choose Refresh to try again.
+            </p>
+          ) : loaded.members === undefined ? (
             <p className={styles.meta}>
               This community keeps no member list, so people who haven't
               reported can't be shown.
